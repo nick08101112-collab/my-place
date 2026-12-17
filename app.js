@@ -437,12 +437,14 @@ async function trySync(manual) {
     if (!r.ok) { info.textContent = '電腦端還沒有上傳同步資料。'; return; }
     const buf = await r.arrayBuffer(), h = hex(await crypto.subtle.digest('SHA-256', buf));
     if (!manual && h === store.get('sync:hash', '') && PLACES.some(p => !p.local)) { info.textContent = `已是最新（${PLACES.filter(p => !p.local).length} 個同步地點）。`; return; }
-    const pass = ($('syncPass').value || store.get('sync:pass', '')).trim().toLowerCase();
+    const raw = $('syncPass').value || store.get('sync:pass', '');
+    // 貼上時常夾帶看不見的字元（零寬空白、方向符號）或把「-」變成「–」「—」，只留英數字與減號
+    const pass = raw.normalize('NFKC').toLowerCase().replace(/[‐-―−﹣－]/g, '-').replace(/[^a-z0-9-]/g, '');
     if (!pass) { info.textContent = '請輸入同步密碼（第一次需要，之後這支手機會記住）。'; $('menu').hidden = false; return; }
     info.textContent = '解密中…';
     let data;
     try { data = await decryptPlaces(buf, pass); }
-    catch (e) { store.set('sync:pass', ''); info.textContent = '密碼不對，請再輸入一次。'; $('menu').hidden = false; return; }
+    catch (e) { store.set('sync:pass', ''); info.textContent = `密碼不對（你輸入了 ${pass.length} 個字元；正確的是 19 個，含 3 個減號）。請再輸入一次，或按下面的眼睛看清楚。`; $('menu').hidden = false; return; }
     PLACES = PLACES.filter(p => p.local); merge(data.places || [], false);
     store.set('sync:hash', h); store.set('sync:pass', pass); $('syncPass').value = '';
     info.textContent = `已同步 ${data.places.length} 個地點。`;
@@ -450,6 +452,7 @@ async function trySync(manual) {
   } catch (e) { info.textContent = '同步失敗（可能沒有網路）：' + e.message; }
 }
 $('btnSync').onclick = () => trySync(true);
+$('showPass').onchange = e => { $('syncPass').type = e.target.checked ? 'text' : 'password'; };
 
 /* ---------- 啟動 ---------- */
 PLACES.forEach(p => { p.cats = deriveCats(p); });
