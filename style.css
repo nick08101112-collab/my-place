@@ -119,3 +119,9 @@ details.adv>summary::after{content:"▸";float:right;color:var(--mut)}details.ad
 .advbox hr{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
 #rateBox{border:0;padding:0 0 12px}
 #passRow{display:flex;flex-direction:column;gap:6px}#passRow[hidden]{display:none}
+
+.ki{display:inline-flex;vertical-align:-3px;margin-right:2px}
+.mk span{border-width:2px!important;box-shadow:0 1px 4px rgba(0,0,0,.28)}
+#fab button{display:flex;align-items:center;justify-content:center;color:#4B5563}
+#btnOpen.on{color:#fff}
+#dchips .chip.mode{display:inline-flex;align-items:center;gap:5px}

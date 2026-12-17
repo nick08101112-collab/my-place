@@ -29,10 +29,11 @@ let SELECTED = null;
 let FUSE = null, AUTOCENTER = false;   // 剛拿到定位的幾秒內，版面還在變，所以會重新置中幾次；你一碰地圖就停止
 
 /* ---------- 分類：大類（餐飲／景點／其他）→ 類型（餐廳、咖啡…）→ 一鍵篩選的小項（日式、拉麵、豆花…） ---------- */
-const KINDS = ['餐廳', '咖啡', '酒吧', '甜點', '景點', '住宿', '購物', '其他'];
+const KINDS = ['餐廳', '咖啡', '酒吧', '甜點', '書店', '景點', '住宿', '購物', '其他'];
 const CUISINES = ['日式', '義式', '中式', '台式', '韓式', '泰式', '越南', '東南亞', '印度', '法式', '西式', '美式', '墨西哥', '中東', '素食', '海鮮', '燒肉烤肉', '火鍋', '早午餐'];
-const TOP_CATS = ['全部', '餐飲', '景點', '其他'];
-const catOf = p => { const k = kindOf(p); return ['餐廳', '咖啡', '酒吧', '甜點'].includes(k) ? '餐飲' : k === '景點' ? '景點' : '其他'; };
+const TOP_CATS = ['全部', '餐飲', '書店', '景點', '其他'];
+const catOf = p => { const k = kindOf(p); return ['餐廳', '咖啡', '酒吧', '甜點'].includes(k) ? '餐飲' : k === '書店' ? '書店' : k === '景點' ? '景點' : '其他'; };
+const BOOK_RX = /書店|書局|書房|書坊|書舖|書舍|書苑|書屋|書院|二手書|繪本館|誠品|金石堂|紀伊國屋|蔦屋|bookstore|bookshop|books?|books$/i;
 const KW = [
   ['日式', /壽司|寿司|拉麵|拉面|ramen|sushi|居酒屋|izakaya|日式|丼|和食|天婦羅|udon|烏龍|japanese|串燒|日本料理|鰻|うなぎ|とんかつ|燒鳥|焼鳥|蕎麥|天ぷら|刺身|定食/i],
   ['義式', /義大利|義式|pasta|pizza|trattoria|ristorante|osteria|italian|披薩|意麵|燉飯|risotto|gelato/i],
@@ -48,7 +49,25 @@ const KIND_KW = [
   ['住宿', /hotel|hostel|民宿|旅館|飯店|resort|\binn\b|ryokan|旅店/i], ['購物', /mall|shop|store|商場|市集|百貨|outlet|market|超市|書店|bookstore|選物/i]
 ];
 const STOP = ['餐廳', '餐厅', 'restaurant', '好吃', '美食', '推薦', '附近', '店'];
-const COLOR = { 餐廳: '#EA580C', 咖啡: '#92400E', 酒吧: '#7C3AED', 甜點: '#DB2777', 景點: '#16A34A', 住宿: '#2563EB', 購物: '#0D9488', 其他: '#6B7280' };
+const COLOR = { 餐廳: '#B07A5C', 咖啡: '#8C7458', 酒吧: '#7E7499', 甜點: '#AD7F8E', 書店: '#4E7C8C', 景點: '#6C8F73', 住宿: '#6F85A3', 購物: '#7B8F8C', 其他: '#8A8F98' };
+/* 線條圖示（單色、低彩度），取代彩色 emoji */
+const ICON_PATH = {
+  餐廳: '<path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 3c-2 1.5-3 4-3 7 0 2 1 3 3 3v8"/>',
+  咖啡: '<path d="M5 8h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V8zM16 9h2a2.5 2.5 0 0 1 0 5h-2M8 3v2M12 3v2"/>',
+  酒吧: '<path d="M4 4h16l-8 9-8-9zM12 13v7M8 20h8"/>',
+  甜點: '<path d="M4 20h16M5 20v-6h14v6M5 14c2 0 2-2 3.5-2S11 14 12 14s1.5-2 3.5-2S17 14 19 14M12 12V8M12 5.5v.5"/>',
+  書店: '<path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4zM5 17a3 3 0 0 1 3-3h10"/>',
+  景點: '<path d="M3 19l6-10 4 6 2-3 6 7H3z"/>',
+  住宿: '<path d="M3 18V7M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5M7 11.5h.01"/>',
+  購物: '<path d="M5 8h14l-1 12H6L5 8zM9 8V6a3 3 0 0 1 6 0v2"/>',
+  其他: '<path d="M12 21s6-5.5 6-11a6 6 0 0 0-12 0c0 5.5 6 11 6 11z"/><circle cx="12" cy="10" r="2"/>',
+  walk: '<circle cx="13" cy="4.5" r="1.7"/><path d="M12 8l-3 3 1 4-2 6M12 8l3 3 2 1M11 15l3 2 1 4"/>',
+  drive: '<path d="M4 15v-3l2-5h12l2 5v3M4 15h16M4 15v3h3v-3M20 15v3h-3v-3M7.5 12h.01M16.5 12h.01"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01"/>',
+  locate: '<circle cx="12" cy="12" r="3.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>'
+};
+const svg = (k, size = 18, color = 'currentColor') => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATH[k] || ICON_PATH.其他}</svg>`;
 const EMO_CUISINE = { 日式: '🍣', 義式: '🍝', 中式: '🥟', 台式: '🍜', 韓式: '🥘', 泰式: '🌶️', 越南: '🍜', 東南亞: '🍛', 印度: '🍛', 法式: '🥐', 西式: '🍽️', 美式: '🍔', 墨西哥: '🌮', 中東: '🥙', 素食: '🥗', 海鮮: '🦐', 燒肉烤肉: '🥩', 火鍋: '🍲', 早午餐: '🍳' };
 const EMO_KIND = { 餐廳: '🍽️', 咖啡: '☕', 酒吧: '🍸', 甜點: '🍰', 景點: '🏞️', 住宿: '🛏️', 購物: '🛍️', 其他: '📌' };
 const GENERIC = new Set(['餐廳', '美食', '料理', '餐飲', '景點', '旅遊', '觀光', '商店', '店家', '其他']);
@@ -59,12 +78,13 @@ function guessCats(p) {
   if (!kind) kind = cuisine.length ? '餐廳' : '其他';
   return [kind].concat(cuisine.slice(0, 2));
 }
-function deriveCats(p) {          // AI 判斷的優先，沒有才用關鍵字
+function deriveCats(p) {          // AI 判斷的優先，沒有才用關鍵字；書店另外獨立成一類
+  if (BOOK_RX.test(p.name || '') && !/咖啡|cafe|café|餐|食|麵|飯/i.test(p.name || '')) return ['書店'];
   if (p.kind) { const c = [p.kind]; if (p.cuisine && p.cuisine !== '無') c.push(p.cuisine); return c; }
   return guessCats(p);
 }
 const kindOf = p => (p.cats || []).find(c => KINDS.includes(c)) || '其他';
-const emojiOf = p => { const c = (p.cats || []).find(x => EMO_CUISINE[x]); return kindOf(p) === '餐廳' && c ? EMO_CUISINE[c] : EMO_KIND[kindOf(p)]; };
+const emojiOf = p => `<span class="ki">${svg(kindOf(p), 17, COLOR[kindOf(p)])}</span>`;     // 種類圖示（線條、低彩度）
 /* 小項（一鍵篩選）：把同類合併，避免一長串。餐飲用固定的幾組；景點用最常見的關鍵字 */
 const hasC = (p, ...cs) => cs.some(c => (p.cats || []).includes(c));
 const isTofu = p => /豆花/.test(p.name) || (p.tags || []).some(t => /豆花/.test(t));
@@ -119,10 +139,10 @@ const hasHours = () => PLACES.some(p => p.hours && p.hours.periods);
 const monthsAgo = d => { if (!d) return null; const [y, m] = d.split('-').map(Number), n = new Date(); return (n.getFullYear() - y) * 12 + (n.getMonth() + 1 - m) - (n.getDate() < (+d.slice(8, 10) || 1) && d.length > 7 ? 1 : 0); };
 const agoLabel = d => { const m = monthsAgo(d); return m == null ? '' : m <= 0 ? '本月加入' : m < 12 ? `${m} 個月前加入` : `${Math.floor(m / 12)} 年前加入`; };
 /* 依交通方式把「幾分鐘」換算成直線距離（大概就好）：步行約 70 m／分（含繞路）、開車市區約 450 m／分 */
-const MODES = { walk: { icon: '🚶', name: '步行', mpm: 70, times: [[5], [10], [15], [20], [20, 1]] }, drive: { icon: '🚗', name: '開車', mpm: 450, times: [[10], [15], [20], [25], [30], [30, 1]] } };
+const MODES = { walk: { icon: '', name: '步行', mpm: 70, times: [[5], [10], [15], [20], [20, 1]] }, drive: { icon: '', name: '開車', mpm: 450, times: [[10], [15], [20], [25], [30], [30, 1]] } };
 const timeLimit = () => UI.tm * MODES[UI.mode].mpm;
 const tLabel = (m, plus) => plus ? `${m}分以上` : `${m}分內`;
-const scopeLabel = v => v === 'view' ? '此區域' : v === 'all' ? '全部' : `${MODES[UI.mode].icon}${UI.tplus ? UI.tm + ' 分鐘以上' : UI.tm + ' 分鐘內'}`;
+const scopeLabel = v => v === 'view' ? '此區域' : v === 'all' ? '全部' : `${MODES[UI.mode].name} ${UI.tplus ? UI.tm + ' 分鐘以上' : UI.tm + ' 分鐘內'}`;
 function setMode(m) {                                  // 換交通方式：盡量保留「差不多的距離」→ 選最接近的時間
   const meters = timeLimit(); UI.mode = m;
   const ts = MODES[m].times.filter(t => !t[1]).map(t => t[0]);
@@ -245,7 +265,7 @@ function fitAll(list) {
 }
 
 function markerIcon(p) {
-  return L.divIcon({ className: 'mk' + (p.id === SELECTED ? ' sel' : ''), html: `<span style="border-color:${COLOR[kindOf(p)]}">${emojiOf(p)}</span>`, iconSize: [40, 40], iconAnchor: [20, 20] });
+  return L.divIcon({ className: 'mk' + (p.id === SELECTED ? ' sel' : ''), html: `<span style="border-color:${COLOR[kindOf(p)]}">${svg(kindOf(p), 18, COLOR[kindOf(p)])}</span>`, iconSize: [40, 40], iconAnchor: [20, 20] });
 }
 const shortName = n => String(n).replace(/[（(].*$/, '').trim().slice(0, 9);
 let MARK_SIG = '';
@@ -278,7 +298,7 @@ function randomPick() {
   const w = p => { const r = rating(p.id); return r == null ? 1 : r; };
   let x = Math.random() * cand.reduce((a, p) => a + w(p), 0), p = cand[cand.length - 1];
   for (const c of cand) { x -= w(c); if (x <= 0) { p = c; break; } }
-  LAST_PICK = p.id; select(p); toast(`🎲 從 ${pool.length} 間裡抽到：${p.name}`);
+  LAST_PICK = p.id; select(p); toast(`從 ${pool.length} 間裡抽到：${p.name}`);
 }
 
 /* ---------- 共用評分：存在你自己的 GitHub「私人」倉庫的 ratings.json，你和太太的手機都讀寫同一份 ---------- */
@@ -336,10 +356,10 @@ function showCard(p) {
   const meta = [fmtDist(p.d), p.cc ? ccName(p.cc) : '', (p.lists || []).join('、'), agoLabel(p.saved)].filter(Boolean).join(' · ');
   $('card').innerHTML = `<button class="x" id="cardX" aria-label="關閉">✕</button><div class="t">${emojiOf(p)} ${esc(p.name)}</div>` +
     `<div class="m">${(p.cats || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.grating ? `<span class="gr">⭐ ${p.grating}<small>(${p.gn || ''})</small></span>` : ''}${p.closed ? '<span class="tag" style="background:#FEE2E2;color:#B91C1C">已歇業</span>' : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${esc(meta)}</div>` +
-    (p.dishes && p.dishes.length ? `<div class="dishes">🍴 熱門：${esc(p.dishes.join('、'))}</div>` : '') +
-    (todayHours(p) ? `<div class="m">🕒 ${todayHours(p)}</div>` : '') +
-    (p.address ? `<div class="m">${esc(p.address)}</div>` : '') + (p.note ? `<div class="m">📝 ${esc(p.note)}</div>` : '') +
-    `<div class="stars"><button data-star="0" class="no${rating(p.id) === 0 ? ' on' : ''}" aria-label="不推薦" title="不推薦（抽籤不會抽到）">🚫</button>${[1, 2, 3].map(k => `<button data-star="${k}" class="${(rating(p.id) || 0) >= k ? 'on' : ''}" aria-label="${k} 星">★</button>`).join('')}<button class="again" data-act="rand">🎲 再抽</button></div>` +
+    (p.dishes && p.dishes.length ? `<div class="dishes">熱門：${esc(p.dishes.join('、'))}</div>` : '') +
+    (todayHours(p) ? `<div class="m">${todayHours(p)}</div>` : '') +
+    (p.address ? `<div class="m">${esc(p.address)}</div>` : '') + (p.note ? `<div class="m">備註：${esc(p.note)}</div>` : '') +
+    `<div class="stars"><button data-star="0" class="no${rating(p.id) === 0 ? ' on' : ''}" aria-label="不推薦" title="不推薦（抽籤不會抽到）">🚫</button>${[1, 2, 3].map(k => `<button data-star="${k}" class="${(rating(p.id) || 0) >= k ? 'on' : ''}" aria-label="${k} 星">★</button>`).join('')}<button class="again" data-act="rand">再抽一間</button></div>` +
     `<div class="card-actions"><a class="go" href="${g}" target="_blank" rel="noopener">導航</a><a href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${safeUrl(p.url) ? `<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}</div>`;
   $('card').hidden = false;
 }
@@ -374,7 +394,7 @@ function renderSeg() {
 }
 function renderDist() {
   const m = MODES[UI.mode], on = (sc, t, pl) => UI.scope === sc && (sc !== 'time' || (UI.tm === t && !!UI.tplus === !!pl));
-  $('dchips').innerHTML = `<button class="chip mode" data-d="mode">${m.icon} ${m.name} ⇄</button>` +
+  $('dchips').innerHTML = `<button class="chip mode" data-d="mode">${svg(UI.mode, 17)} ${m.name} ⇄</button>` +
     `<button class="chip${on('view') ? ' on' : ''}" data-d="view">此區域</button>` +
     m.times.map(([t, pl]) => `<button class="chip${on('time', t, pl) ? ' on' : ''}" data-d="t${t}${pl ? '+' : ''}">${tLabel(t, pl)}</button>`).join('') +
     `<button class="chip${on('all') ? ' on' : ''}" data-d="all">全部</button>`;
@@ -385,7 +405,7 @@ function renderRange() {
   if (UI.scope === 'time' && !UI.tplus && ME) rangeCircle = L.circle([ME.lat, ME.lng], { radius: timeLimit(), weight: 1.5, color: '#0F7B6C', dashArray: '6 6', fillOpacity: .04, interactive: false }).addTo(map);
 }
 function setDist(v) {
-  if (v === 'mode') { setMode(UI.mode === 'walk' ? 'drive' : 'walk'); if (UI.scope !== 'time') UI.scope = 'time'; toast(`${MODES[UI.mode].icon} ${MODES[UI.mode].name}：${UI.tplus ? UI.tm + ' 分鐘以上' : UI.tm + ' 分鐘內'}（約 ${fmtDist(timeLimit())}）`); }
+  if (v === 'mode') { setMode(UI.mode === 'walk' ? 'drive' : 'walk'); if (UI.scope !== 'time') UI.scope = 'time'; toast(`${MODES[UI.mode].name}：${UI.tplus ? UI.tm + ' 分鐘以上' : UI.tm + ' 分鐘內'}（約 ${fmtDist(timeLimit())}）`); }
   else if (v === 'view' || v === 'all') UI.scope = v;
   else { UI.scope = 'time'; UI.tplus = v.endsWith('+'); UI.tm = parseInt(v.slice(1), 10); if (!ME) toast('還沒有你的位置，會以地圖中心計算距離'); }
 }
@@ -403,7 +423,7 @@ function renderPanel() {
   const seg = (id, opts, cur, multi) => { $(id).innerHTML = opts.map(([v, label, dis]) => `<button data-v="${esc(v)}" class="${(multi ? cur.includes(v) : cur === v) ? 'on' : ''}"${dis ? ' disabled' : ''}>${esc(label)}</button>`).join(''); };
   const cnt = f => PLACES.filter(f).length;
   const mm = MODES[UI.mode];
-  seg('fDist', [['view', '此區域']].concat(mm.times.map(([t, pl]) => [`t${t}${pl ? '+' : ''}`, mm.icon + ' ' + tLabel(t, pl)])).concat([['all', '全部']]), UI.scope === 'time' ? `t${UI.tm}${UI.tplus ? '+' : ''}` : UI.scope, false);
+  seg('fDist', [['view', '此區域']].concat(mm.times.map(([t, pl]) => [`t${t}${pl ? '+' : ''}`, tLabel(t, pl)])).concat([['all', '全部']]), UI.scope === 'time' ? `t${UI.tm}${UI.tplus ? '+' : ''}` : UI.scope, false);
   seg('fMode', [['walk', '🚶 步行'], ['drive', '🚗 開車']], UI.mode, false);
   seg('fAdded', [['', '不限'], ['1m', '最近 1 個月'], ['3m', '3 個月'], ['6m', '半年'], ['1y', '1 年']], UI.added, false);
   const lists = [...new Set(PLACES.flatMap(p => p.lists || []))];
@@ -420,8 +440,8 @@ function listRow(p) {
   return `<div class="pl${p.id === SELECTED ? ' sel' : ''}" data-id="${esc(p.id)}"><span class="nm">${emojiOf(p)} ${esc(p.name)}</span><span class="ds">${fmtDist(p.d)}</span>` +
     `<span class="mt">${rating(p.id) != null ? `<span class="rt">${starStr(rating(p.id))}</span>` : ''}${p.grating ? `<span class="gr">⭐${p.grating}</span>` : ''}${p.closed ? '<span class="tag" style="background:#FEE2E2;color:#B91C1C">已歇業</span>' : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${[...new Set(p.cats || [])].map(c => `<span class="tag">${esc(c)}</span>`).join('')}${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}` +
     `${o === true ? '<b style="color:#16A34A">營業中 </b>' : o === false ? '休息中 ' : ''}${agoLabel(p.saved) ? esc(agoLabel(p.saved)) : ''}</span>` +
-    (p.dishes && p.dishes.length ? `<span class="nt dishes">🍴 ${esc(p.dishes.slice(0, 3).join('、'))}</span>` : '') +
-    (p.note ? `<span class="nt">📝 ${esc(p.note)}</span>` : '') + '</div>';
+    (p.dishes && p.dishes.length ? `<span class="nt dishes">${esc(p.dishes.slice(0, 3).join('、'))}</span>` : '') +
+    (p.note ? `<span class="nt">備註：${esc(p.note)}</span>` : '') + '</div>';
 }
 function render() {
   const base = visible(true);                                    // 符合所有條件的地點（不看地圖範圍）→ 地圖上的標記
@@ -470,6 +490,7 @@ function startGeo() {
   if (!navigator.geolocation) return;
   navigator.geolocation.watchPosition(onPos, () => { }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
 }
+$('btnOpen').innerHTML = svg('clock', 24); $('btnRand').innerHTML = svg('dice', 24); $('btnLocate').innerHTML = svg('locate', 24);
 $('btnRand').onclick = () => randomPick();
 $('btnOpen').onclick = () => { UI.open = !UI.open; render(); toast(UI.open ? `只顯示營業中的地點（共 ${visible(true).length} 間）` : '顯示全部（含休息中）'); };
 $('btnStar').onclick = () => { UI.minStar = UI.minStar ? 0 : 2; render(); toast(UI.minStar ? '只顯示你評 2 星以上的地點' : '顯示全部評分'); };
@@ -493,8 +514,8 @@ function showSugg() {
   if (!q) rows = TERMS.filter(x => x.dish && x.n >= 2).slice(0, 14);
   else rows = TERMS.filter(x => x.t.toLowerCase().includes(q) && x.t.toLowerCase() !== q).sort((a, b) => (b.t.toLowerCase().startsWith(q) - a.t.toLowerCase().startsWith(q)) || b.n - a.n).slice(0, 8);
   if (!rows.length) return hideSugg();
-  box.innerHTML = (q ? '' : '<div class="sg-h">🍴 熱門餐點（點一下就搜）</div>') +
-    (q ? rows.map(x => `<button class="sg-r" data-t="${esc(x.t)}"><span>${x.dish ? '🍴' : '🔎'} ${esc(x.t)}</span><small>${x.n} 間</small></button>`).join('')
+  box.innerHTML = (q ? '' : '<div class="sg-h">熱門餐點（點一下就搜）</div>') +
+    (q ? rows.map(x => `<button class="sg-r" data-t="${esc(x.t)}"><span>${esc(x.t)}</span><small>${x.n} 間</small></button>`).join('')
        : `<div class="sg-c">${rows.map(x => `<button class="sg-chip" data-t="${esc(x.t)}">${esc(x.t)}<small>${x.n}</small></button>`).join('')}</div>`);
   box.hidden = false;
 }
@@ -514,6 +535,8 @@ function doSearch() {
 }
 $('q').addEventListener('input', e => { UI.q = e.target.value.trim(); showSugg(); renderSoon(); });
 $('q').addEventListener('focus', showSugg);
+$('q').addEventListener('click', showSugg);
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#sugg, #q')) hideSugg(); }, true);   // 點別的地方就收起來
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } else if (e.key === 'Escape') { $('q').blur(); hideSugg(); } });
 $('sugg').addEventListener('pointerdown', e => e.preventDefault());       // 點建議時輸入框不要失去焦點（避免鍵盤收起來造成版面跳動）
 $('sugg').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; $('q').value = b.dataset.t; doSearch(); });
@@ -608,7 +631,7 @@ function fromGeoJSON(text, list) {
     if (!lat && !lng) { const c = coordsFromUrl(url); if (c) { lat = c.lat; lng = c.lng; } }
     let name = pr.Title || pr.title || pr.name || loc['Business Name'] || loc.name || loc.Name || '';
     const unnamed = !name;
-    if (unnamed) { if (!lat && !lng) return; name = `未命名地點（${lat.toFixed(4)}, ${lng.toFixed(4)}）`; }
+    if (unnamed) return;                     // 沒有名稱的（Google 也找不到是什麼）直接略過
     const rec = { name: clip(name), address: clip(loc.Address || loc.address || ''), note: unnamed ? '' : clip(pr.Comment || pr.Note || pr.note || ''), url,
       lists: [clip(list)], cc: String(loc.country_code || loc['Country Code'] || '').slice(0, 2).toUpperCase(), saved: String(pr.date || '').slice(0, 10), unnamed };
     if (lat || lng) out.push(Object.assign(rec, { lat, lng })); else miss.push(rec);
@@ -737,6 +760,7 @@ $('btnChangePass').onclick = () => { passRow(true); $('syncPass').focus(); };
 $('showPass').onchange = e => { $('syncPass').type = e.target.checked ? 'text' : 'password'; };
 
 /* ---------- 啟動 ---------- */
+PLACES = PLACES.filter(p => !p.unnamed);
 PLACES.forEach(p => { p.cats = deriveCats(p); });
 setSheet('half');
 render();
