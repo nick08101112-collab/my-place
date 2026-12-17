@@ -76,8 +76,8 @@ button.pri,.fp-actions button.pri,#menu button.pri{background:var(--g);color:#ff
 .filebtn{position:relative;text-align:center;background:var(--g)!important;color:#fff;font-weight:600;overflow:hidden}
 .filebtn input{position:absolute;inset:0;opacity:0;width:100%;height:100%}
 .danger{color:var(--red)}#importMsg{font-size:12.5px;color:#374151;white-space:pre-line}
-#syncBox{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}
-#syncBox input[type=password],#syncBox input[type=text]{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:10px}
+#syncBox,#rateBox{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}
+#syncBox input[type=password],#syncBox input[type=text],#rateBox input[type=password],#rateBox input[type=text]{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:10px}
 
 .chip.rand{background:var(--g);color:#fff;font-weight:600}
 .stars{display:flex;align-items:center;gap:6px;margin:8px 0 2px}.stars span{color:var(--mut);font-size:13.5px;margin-right:2px}
@@ -86,3 +86,5 @@ button.pri,.fp-actions button.pri,#menu button.pri{background:var(--g);color:#ff
 .rt{color:#F59E0B;font-size:15px;letter-spacing:1px;margin-right:6px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 150px);z-index:800;max-width:88%;background:rgba(17,24,39,.92);color:#fff;border-radius:14px;padding:11px 16px;font-size:14px;text-align:center}
 #toast[hidden]{display:none}
+.stars button.no{font-size:22px;filter:grayscale(1);opacity:.5}.stars button.no.on{filter:none;opacity:1}
+#syncBox input[type=text]{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:10px}

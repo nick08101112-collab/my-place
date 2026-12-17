@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org https://*.tile.openstreetmap.org; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -57,6 +57,13 @@
       <input id="syncPass" type="password" placeholder="同步密碼 xxxx-xxxx-xxxx-xxxx" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
       <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showPass"> 顯示密碼</label>
       <button id="btnSync" class="pri">立即同步</button>
+    </div>
+    <div id="rateBox"><b>共用評分（你和太太的手機同一份）</b>
+      <p id="rateInfo" class="hint">在 GitHub 建一個私人倉庫並建立只限那個倉庫的金鑰，貼在下面，評分就會自動同步。</p>
+      <input id="rateRepo" type="text" placeholder="倉庫（帳號/倉庫名）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input id="rateToken" type="password" placeholder="GitHub 金鑰（github_pat_…）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showTok"> 顯示金鑰</label>
+      <button id="btnRate" class="pri">連線並同步評分</button>
     </div>
     <label class="filebtn">匯入 Google Takeout 檔案<input id="fileIn" type="file" multiple accept=".zip,.json,.geojson,.csv,.kml,.kmz"></label>
     <p class="hint">支援 Takeout 的 zip，或裡面的 Saved Places.json、各清單的 CSV、My Maps 的 KML／KMZ。資料只存在這支手機的瀏覽器裡，不會上傳。</p>

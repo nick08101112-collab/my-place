@@ -17,9 +17,11 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 
 let PLACES = store.get('places:v1', []);
 let UI = Object.assign({ q: '', cat: '全部', subs: [], dist: 0, added: '', lists: [], countries: [], open: false, inView: false, minStar: 0 }, store.get('ui:v2', {}));
-let RATE = store.get('rate:v1', {});          // 我的評分 {地點id: 1~3}，存在這支手機上
-const stars = id => RATE[id] || 0;
-const starStr = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+/* 評分：0＝不推薦（只用來降權，抽籤不會抽到）、1＝普通（也不抽）、2、3＝喜歡。沒有評分(null)的店仍然會被抽到。
+   評分可以經由 GitHub 私人倉庫共用（見下方「共用評分」），以時間較新的為準 */
+let RATE = (() => { const v2 = store.get('rate:v2', null); if (v2) return v2; const old = store.get('rate:v1', {}), o = {}; Object.keys(old).forEach(id => { o[id] = { n: old[id], t: Date.now() }; }); return o; })();
+const rating = id => (RATE[id] && RATE[id].n != null) ? RATE[id].n : null;     // null＝還沒評分
+const starStr = n => n === 0 ? '🚫' : '★'.repeat(n) + '☆'.repeat(3 - n);
 let ME = null;                       // {lat,lng,acc}
 let SELECTED = null;
 let FUSE = null, AUTOCENTER = false;   // 剛拿到定位的幾秒內，版面還在變，所以會重新置中幾次；你一碰地圖就停止
@@ -63,10 +65,11 @@ const kindOf = p => (p.cats || []).find(c => KINDS.includes(c)) || '其他';
 const emojiOf = p => { const c = (p.cats || []).find(x => EMO_CUISINE[x]); return kindOf(p) === '餐廳' && c ? EMO_CUISINE[c] : EMO_KIND[kindOf(p)]; };
 /* 小項（一鍵篩選）：把同類合併，避免一長串。餐飲用固定的幾組；景點用最常見的關鍵字 */
 const hasC = (p, ...cs) => cs.some(c => (p.cats || []).includes(c));
+const isTofu = p => /豆花/.test(p.name) || (p.tags || []).some(t => /豆花/.test(t));
 const FOOD_GROUPS = [
-  ['日式', p => hasC(p, '日式')], ['台式', p => hasC(p, '台式')], ['中式', p => hasC(p, '中式')], ['西餐', p => hasC(p, '義式', '法式', '西式', '美式', '墨西哥', '中東')],
+  ['日式', p => hasC(p, '日式')], ['台式／中式', p => hasC(p, '台式', '中式')], ['義式', p => hasC(p, '義式')], ['西餐', p => hasC(p, '法式', '西式', '美式', '墨西哥', '中東')],
   ['亞洲', p => hasC(p, '韓式', '泰式', '越南', '東南亞', '印度')], ['火鍋燒肉', p => hasC(p, '火鍋', '燒肉烤肉')], ['咖啡', p => kindOf(p) === '咖啡'],
-  ['甜點', p => kindOf(p) === '甜點'], ['酒吧', p => kindOf(p) === '酒吧'], ['早午餐', p => hasC(p, '早午餐')], ['素食', p => hasC(p, '素食')], ['海鮮', p => hasC(p, '海鮮')]
+  ['豆花', isTofu], ['甜點', p => kindOf(p) === '甜點' && !isTofu(p)], ['酒吧', p => kindOf(p) === '酒吧'], ['早午餐', p => hasC(p, '早午餐')], ['素食', p => hasC(p, '素食')], ['海鮮', p => hasC(p, '海鮮')]
 ];
 const OTHER_GROUPS = [['住宿', p => kindOf(p) === '住宿'], ['購物', p => kindOf(p) === '購物']];
 let GROUP_CACHE = {};
@@ -80,7 +83,7 @@ function groupsFor(cat) {          // 回傳 [[標籤, 判斷函式, 數量]…]
     const extra = [...cnt].filter(([, n]) => n >= 5).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([t]) => [t, p => (p.tags || []).includes(t)]);
     defs = defs.concat(extra);
   }
-  const out = defs.map(([l, f]) => [l, f, pool.filter(f).length]).filter(g => g[2] >= 3).sort((a, b) => b[2] - a[2]).slice(0, 9);
+  const out = defs.map(([l, f]) => [l, f, pool.filter(f).length]).filter(g => g[2] >= 3).sort((a, b) => b[2] - a[2]).slice(0, 10);
   GROUP_CACHE = { [key]: out }; return out;
 }
 const subMatch = p => { const gs = groupsFor(UI.cat); return UI.subs.some(l => { const g = gs.find(x => x[0] === l); return g && g[1](p); }); };
@@ -142,7 +145,7 @@ function visible() {
   if (ids) out = out.filter(p => ids.has(p.id));
   if (UI.cat !== '全部') out = out.filter(p => catOf(p) === UI.cat);
   if (UI.subs.length) out = out.filter(subMatch);
-  if (UI.minStar) out = out.filter(p => stars(p.id) >= UI.minStar);
+  if (UI.minStar) out = out.filter(p => (rating(p.id) || 0) >= UI.minStar);
   if (UI.inView && window.map) { const b = map.getBounds(); out = out.filter(p => b.contains([p.lat, p.lng])); }
   if (UI.dist) out = out.filter(p => p.d != null && p.d <= UI.dist);
   if (UI.added) out = out.filter(p => { const m = monthsAgo(p.saved); return m != null && m <= ADDED[UI.added]; });
@@ -240,21 +243,67 @@ function drawMarkers(list) {
   cluster.addLayers(arr);
 }
 function setRate(id, n) {
-  if (stars(id) === n) delete RATE[id]; else RATE[id] = n;         // 再點一次同樣的星星＝取消
-  store.set('rate:v1', RATE);
-  const p = PLACES.find(x => x.id === id); if (p && $('card') && !$('card').hidden) showCard(Object.assign({}, p, { d: ME ? dist(ME, p) : null }));
+  const cur = rating(id);
+  RATE[id] = { n: cur === n ? null : n, t: Date.now() };             // 再點一次同樣的＝取消評分
+  store.set('rate:v2', RATE); ratesDirty();
+  const p = PLACES.find(x => x.id === id); if (p && !$('card').hidden) showCard(Object.assign({}, p, { d: ME ? dist(ME, p) : null }));
   render();
 }
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3200); }
-/* 在目前的篩選結果裡隨機挑一間；只挑自己評過 2 星以上的（0、1 星或沒評分的不抽） */
+/* 在目前的篩選結果裡隨機挑一間：沒評分的也會抽（權重 1）、2 星（權重 2）、3 星（權重 3）；評 0 星（不推薦）或 1 星的不抽 */
 let LAST_PICK = null;
 function randomPick() {
-  const pool = visible().filter(p => stars(p.id) >= 2);
-  if (!pool.length) { toast('目前篩選條件下沒有 2 星以上的地點。先在地點卡片上替喜歡的店打星（★★ 或 ★★★）。'); return; }
-  const pick = pool.length > 1 ? pool.filter(p => p.id !== LAST_PICK) : pool;
-  const p = pick[Math.floor(Math.random() * pick.length)];
-  LAST_PICK = p.id; select(p); toast(`🎲 從 ${pool.length} 間 2 星以上的店裡抽到：${p.name}`);
+  const pool = visible().filter(p => { const r = rating(p.id); return r == null || r >= 2; });
+  if (!pool.length) { toast('目前篩選條件下沒有可以抽的地點（0、1 星的不抽）。'); return; }
+  const cand = pool.length > 1 ? pool.filter(p => p.id !== LAST_PICK) : pool;
+  const w = p => { const r = rating(p.id); return r == null ? 1 : r; };
+  let x = Math.random() * cand.reduce((a, p) => a + w(p), 0), p = cand[cand.length - 1];
+  for (const c of cand) { x -= w(c); if (x <= 0) { p = c; break; } }
+  LAST_PICK = p.id; select(p); toast(`🎲 從 ${pool.length} 間裡抽到：${p.name}`);
 }
+
+/* ---------- 共用評分：存在你自己的 GitHub「私人」倉庫的 ratings.json，你和太太的手機都讀寫同一份 ---------- */
+const GH = { repo: () => store.get('rate:repo', 'nick08101112-collab/my-place-ratings'), token: () => store.get('rate:token', '') };
+let RATE_SHA = null, RATE_DIRTY = false, ratePushT = null, ratePushing = false;
+const b64 = t => btoa(unescape(encodeURIComponent(t)));
+const unb64 = t => decodeURIComponent(escape(atob(String(t).replace(/\s/g, ''))));
+const rateInfo = t => { const el = $('rateInfo'); if (el) el.textContent = t; };
+function mergeRatings(remote) {            // 每個地點取時間較新的那筆
+  let changed = false;
+  Object.entries(remote || {}).forEach(([id, r]) => { const l = RATE[id]; if (r && typeof r.t === 'number' && (!l || r.t > l.t)) { RATE[id] = { n: r.n == null ? null : Math.max(0, Math.min(3, +r.n)), t: r.t }; changed = true; } });
+  if (changed) store.set('rate:v2', RATE);
+  return changed;
+}
+const gh = (path, opt = {}) => fetch(`https://api.github.com/repos/${GH.repo()}/contents/${path}`, Object.assign({ cache: 'no-store' }, opt, { headers: Object.assign({ Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + GH.token(), 'X-GitHub-Api-Version': '2022-11-28' }, opt.headers || {}) }));
+async function pullRatings() {
+  const r = await gh('ratings.json');
+  if (r.status === 404) { RATE_SHA = null; return true; }
+  if (r.status === 401 || r.status === 403) throw new Error('金鑰不對或沒有權限（請確認倉庫與權限：Contents 讀寫）');
+  if (!r.ok) throw new Error('GitHub 回應 ' + r.status);
+  const j = await r.json(); RATE_SHA = j.sha;
+  if (mergeRatings(JSON.parse(unb64(j.content)).r)) { render(); if (!$('card').hidden && SELECTED) { const p = PLACES.find(x => x.id === SELECTED); if (p) showCard(Object.assign({}, p, { d: ME ? dist(ME, p) : null })); } }
+  return true;
+}
+async function pushRatings(retry = 0) {
+  const body = { message: 'ratings', content: b64(JSON.stringify({ v: 1, r: RATE })) }; if (RATE_SHA) body.sha = RATE_SHA;
+  const r = await gh('ratings.json', { method: 'PUT', body: JSON.stringify(body) });
+  if ((r.status === 409 || r.status === 422) && retry < 3) { await pullRatings(); return pushRatings(retry + 1); }     // 對方剛好也改了 → 先合併再送
+  if (!r.ok) throw new Error('上傳失敗 ' + r.status);
+  RATE_SHA = (await r.json()).content.sha; RATE_DIRTY = false;
+}
+async function syncRatings(manual) {
+  if (!GH.token()) { if (manual) rateInfo('請先輸入金鑰。'); return; }
+  if (ratePushing) return; ratePushing = true;
+  try {
+    rateInfo('同步中…'); await pullRatings();
+    if (RATE_DIRTY || manual) { await pushRatings(); }
+    rateInfo(`已同步 ${new Date().toLocaleTimeString()}（${Object.values(RATE).filter(x => x.n != null).length} 筆評分）`);
+  } catch (e) { rateInfo('評分同步失敗（可能沒有網路，已存在手機，之後會自動再試）：' + e.message); }
+  finally { ratePushing = false; }
+}
+function ratesDirty() { RATE_DIRTY = true; clearTimeout(ratePushT); if (GH.token()) ratePushT = setTimeout(() => syncRatings(false), 1500); }
+window.addEventListener('online', () => { if (RATE_DIRTY) syncRatings(false); });
+
 function showCard(p) {
   const g = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, a = `https://maps.apple.com/?daddr=${p.lat},${p.lng}&dirflg=d`;
   const meta = [fmtDist(p.d), p.cc ? ccName(p.cc) : '', (p.lists || []).join('、'), agoLabel(p.saved)].filter(Boolean).join(' · ');
@@ -262,7 +311,7 @@ function showCard(p) {
     `<div class="m">${(p.cats || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${esc(meta)}</div>` +
     (p.dishes && p.dishes.length ? `<div class="dishes">🍴 熱門：${esc(p.dishes.join('、'))}</div>` : '') +
     (p.address ? `<div class="m">${esc(p.address)}</div>` : '') + (p.note ? `<div class="m">📝 ${esc(p.note)}</div>` : '') +
-    `<div class="stars"><span>我的評分</span>${[1, 2, 3].map(k => `<button data-star="${k}" class="${stars(p.id) >= k ? 'on' : ''}" aria-label="${k} 星">★</button>`).join('')}<button class="again" data-act="rand">🎲 再抽</button></div>` +
+    `<div class="stars"><button data-star="0" class="no${rating(p.id) === 0 ? ' on' : ''}" aria-label="不推薦" title="不推薦（抽籤不會抽到）">🚫</button>${[1, 2, 3].map(k => `<button data-star="${k}" class="${(rating(p.id) || 0) >= k ? 'on' : ''}" aria-label="${k} 星">★</button>`).join('')}<button class="again" data-act="rand">🎲 再抽</button></div>` +
     `<div class="card-actions"><a class="go" href="${g}" target="_blank" rel="noopener">導航</a><a href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${safeUrl(p.url) ? `<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}</div>`;
   $('card').hidden = false;
 }
@@ -273,7 +322,7 @@ function select(p, fly = true) {
   setSheet('peek');
   const m = markers.get(p.id);
   const go = () => centerOn(p.lat, p.lng, Math.max(map.getZoom(), 16), true);
-  if (m) cluster.zoomToShowLayer(m, () => { m.setIcon(markerIcon(p)); });
+  try { if (m) cluster.zoomToShowLayer(m, () => { m.setIcon(markerIcon(p)); }); } catch (e) { /* 標記還在分批載入時略過 */ }
   setTimeout(go, 60);
   document.querySelectorAll('.pl').forEach(el => el.classList.toggle('sel', el.dataset.id === p.id));
 }
@@ -317,7 +366,7 @@ function listRow(p) {
   const tags = [...new Set((p.tags || []).filter(t => /[一-鿿]/.test(t) && !GENERIC.has(t) && !(p.cats || []).includes(t)))].slice(0, 2);
   const o = isOpenNow(p);
   return `<div class="pl${p.id === SELECTED ? ' sel' : ''}" data-id="${esc(p.id)}"><span class="nm">${emojiOf(p)} ${esc(p.name)}</span><span class="ds">${fmtDist(p.d)}</span>` +
-    `<span class="mt">${stars(p.id) ? `<span class="rt">${starStr(stars(p.id))}</span>` : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${[...new Set(p.cats || [])].map(c => `<span class="tag">${esc(c)}</span>`).join('')}${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}` +
+    `<span class="mt">${rating(p.id) != null ? `<span class="rt">${starStr(rating(p.id))}</span>` : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${[...new Set(p.cats || [])].map(c => `<span class="tag">${esc(c)}</span>`).join('')}${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}` +
     `${o === true ? '<b style="color:#16A34A">營業中 </b>' : o === false ? '休息中 ' : ''}${agoLabel(p.saved) ? esc(agoLabel(p.saved)) : ''}</span>` +
     (p.dishes && p.dishes.length ? `<span class="nt dishes">🍴 ${esc(p.dishes.slice(0, 3).join('、'))}</span>` : '') +
     (p.note ? `<span class="nt">📝 ${esc(p.note)}</span>` : '') + '</div>';
@@ -363,9 +412,9 @@ $('btnDone').onclick = () => { $('filterPanel').hidden = true; };
 $('btnClear').onclick = () => { UI = Object.assign(UI, { cat: '全部', subs: [], dist: 0, added: '', lists: [], countries: [], open: false, inView: false, minStar: 0 }); renderPanel(); render(); };
 $('btnMenu').onclick = () => { $('menu').hidden = false; };
 $('btnCloseMenu').onclick = () => { $('menu').hidden = true; };
-$('seg').addEventListener('click', e => {      // 點大類（不管是不是同一個）：下面的小項與快速篩選全部重設
+$('seg').addEventListener('click', e => {      // 點大類（不管是不是同一個）：只重設下面這個大類的小項；距離、營業中、★ 2 星以上、此區域保留
   const b = e.target.closest('button'); if (!b) return;
-  UI.cat = b.dataset.cat; UI.subs = []; UI.inView = false; UI.dist = 0; UI.open = false; UI.minStar = 0;
+  UI.cat = b.dataset.cat; UI.subs = [];
   render(); $('chips').scrollLeft = 0;
 });
 $('chips').addEventListener('click', e => {
@@ -579,12 +628,16 @@ async function trySync(manual) {
   } catch (e) { info.textContent = '同步失敗（可能沒有網路）：' + e.message; }
 }
 $('btnSync').onclick = () => trySync(true);
+$('rateRepo').value = GH.repo(); $('rateToken').value = GH.token();
+$('btnRate').onclick = () => { store.set('rate:repo', $('rateRepo').value.trim() || GH.repo()); store.set('rate:token', $('rateToken').value.trim()); RATE_DIRTY = true; syncRatings(true); };
+$('showTok').onchange = e => { $('rateToken').type = e.target.checked ? 'text' : 'password'; };
 $('showPass').onchange = e => { $('syncPass').type = e.target.checked ? 'text' : 'password'; };
 
 /* ---------- 啟動 ---------- */
 PLACES.forEach(p => { p.cats = deriveCats(p); });
 setSheet('half');
 render();
+syncRatings(false);
 startGeo();
 trySync(false);
 setTimeout(() => { if (!ME && PLACES.length) fitAll(PLACES); }, 3500);   // 沒有定位（或被拒絕）才縮放到全部地點
