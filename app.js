@@ -286,12 +286,19 @@ async function readFile(file, acc) {
   if (n.endsWith('.zip')) {
     const z = await JSZip.loadAsync(file);
     for (const name of Object.keys(z.files)) {
-      const f = z.files[name]; if (f.dir || !/\.(json|geojson|csv|kml)$/i.test(name)) continue;
+      const f = z.files[name]; if (f.dir || !/\.(json|geojson|csv|kml|kmz)$/i.test(name)) continue;
       if ((f._data && f._data.uncompressedSize || 0) > MAX_FILE) { acc.files.push(`${baseName(name)}：解壓後太大，略過`); continue; }
-      if (/labeled|標籤地點|commute|timeline|時間軸|reviews|評論/i.test(name) && !/saved|已儲存/i.test(name)) continue;
-      add(acc, name, await f.async('string'));
+      if (/labeled|標籤地點|標籤的地點|commute|timeline|時間軸|reviews|評論|通勤/i.test(name) && !/saved|已儲存/i.test(name)) continue;
+      if (/\.kmz$/i.test(name)) await addKmz(acc, name, await f.async('arraybuffer')); else add(acc, name, await f.async('string'));
     }
-  } else add(acc, file.name, await file.text());
+  } else if (n.endsWith('.kmz')) await addKmz(acc, file.name, await file.arrayBuffer());
+  else add(acc, file.name, await file.text());
+}
+async function addKmz(acc, name, buf) {
+  try {
+    const k = await JSZip.loadAsync(buf), list = baseName(name).replace(/^Copy of\s+/, '');
+    for (const n of Object.keys(k.files)) if (/\.kml$/i.test(n)) add(acc, list + '.kml', await k.files[n].async('string'));
+  } catch (e) { acc.files.push(`${baseName(name)}：KMZ 讀取失敗（${e.message}）`); }
 }
 function add(acc, name, text) {
   const list = baseName(name).replace(/^Saved Places$/i, '已儲存的地點');
