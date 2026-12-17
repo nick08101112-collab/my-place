@@ -16,7 +16,7 @@ const clip = s => String(s == null ? '' : s).slice(0, MAX_TEXT);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let PLACES = store.get('places:v1', []);
-let UI = Object.assign({ q: '', dist: 0, cats: [], lists: [], open: false }, store.get('ui:v1', {}));
+let UI = Object.assign({ q: '', dist: 0, cats: [], lists: [], countries: [], open: false }, store.get('ui:v1', {}));
 let ME = null;                       // {lat,lng,acc}
 let SELECTED = null;
 
@@ -60,13 +60,14 @@ function isOpenNow(p, now = new Date()) {
     return (t >= a && t < b) || (t + 7 * 1440 >= a && t + 7 * 1440 < b);
   });
 }
+const ccName = c => { try { return new Intl.DisplayNames(['zh-TW'], { type: 'region' }).of(c) || c; } catch (e) { return c; } };
 const hasHours = () => PLACES.some(p => p.hours && p.hours.periods);
 
 /* ---------- 搜尋與篩選 ---------- */
 function matches(p, q) {
   const tokens = q.toLowerCase().split(/\s+/).filter(Boolean).filter(t => !STOP.includes(t));
   if (!tokens.length) return true;
-  const hay = [p.name, p.address, p.note, (p.lists || []).join(' '), (p.cats || []).join(' '), (p.tags || []).join(' ')].join(' ').toLowerCase();
+  const hay = [p.name, p.address, p.note, p.cc ? ccName(p.cc) : '', p.cc || '', (p.lists || []).join(' '), (p.cats || []).join(' '), (p.tags || []).join(' ')].join(' ').toLowerCase();
   return tokens.every(t => {
     if (hay.includes(t)) return true;
     const base = STOP.reduce((s, w) => s.replace(w, ''), t);             // 「義大利餐廳」→「義大利」
@@ -80,6 +81,7 @@ function visible() {
   out = out.filter(p => matches(p, UI.q));
   if (UI.dist) out = out.filter(p => p.d != null && p.d <= UI.dist);
   if (UI.cats.length) out = out.filter(p => p.cats.some(c => UI.cats.includes(c)));
+  if (UI.countries && UI.countries.length) out = out.filter(p => UI.countries.includes(p.cc));
   if (UI.lists.length) out = out.filter(p => (p.lists || []).some(l => UI.lists.includes(l)));
   if (UI.open) out = out.filter(p => isOpenNow(p) === true);
   return out.sort((a, b) => (a.d == null) - (b.d == null) || a.d - b.d);
@@ -99,7 +101,7 @@ function popupHtml(p) {
   return `<div class="pp"><b>${esc(p.name)}</b><div>${(p.cats || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.d != null ? ' ' + fmtDist(p.d) : ''}</div>` +
     (p.address ? `<div>${esc(p.address)}</div>` : '') + (p.note ? `<div>📝 ${esc(p.note)}</div>` : '') +
     ((p.lists || []).length ? `<div class="hint" style="color:#6B7280">${esc(p.lists.join('、'))}</div>` : '') +
-    `<div class="row"><a href="${g}" target="_blank" rel="noopener">Google 導航</a><a class="alt" href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${safeUrl(p.url) ? `<a class="alt" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">原頁面</a>` : ''}</div></div>`;
+    `<div class="row"><a href="${g}" target="_blank" rel="noopener">Google 導航</a><a class="alt" href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${safeUrl(p.url) ? `<a class="alt" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}</div></div>`;
 }
 function drawMarkers(list) {
   layer.clearLayers(); markers = new Map();
@@ -128,7 +130,7 @@ function renderChips() {
     (hasHours() ? `<button class="chip${UI.open ? ' on' : ''}" data-k="open">營業中</button>` : '') +
     `<button class="chip${UI.dist === 1000 ? ' on' : ''}" data-k="d1">1 km 內</button>` +
     topCats.map(c => `<button class="chip${UI.cats.includes(c) ? ' on' : ''}" data-cat="${c}">${c}</button>`).join('');
-  const n = (UI.dist ? 1 : 0) + UI.cats.length + UI.lists.length + (UI.open ? 1 : 0);
+  const n = (UI.dist ? 1 : 0) + UI.cats.length + UI.lists.length + (UI.countries || []).length + (UI.open ? 1 : 0);
   $('fcount').textContent = n || '';
 }
 function renderPanel() {
@@ -138,6 +140,9 @@ function renderPanel() {
   const lists = [...new Set(PLACES.flatMap(p => p.lists || []))];
   $('rowList').style.display = lists.length > 1 ? '' : 'none';
   seg('fList', lists.map(l => [l, l]), UI.lists, true);
+  const ccs = [...new Set(PLACES.map(p => p.cc).filter(Boolean))].sort((a, b) => PLACES.filter(p => p.cc === b).length - PLACES.filter(p => p.cc === a).length);
+  $('rowCountry').style.display = ccs.length > 1 ? '' : 'none';
+  seg('fCountry', ccs.map(c => [c, `${ccName(c)} ${PLACES.filter(p => p.cc === c).length}`]), UI.countries || [], true);
   seg('fOpen', [['0', '不限'], ['1', hasHours() ? '營業中' : '營業中（需第二階段資料）', !hasHours()]], UI.open ? '1' : '0', false);
 }
 function render() {
@@ -147,7 +152,7 @@ function render() {
   const shown = list.slice(0, 200);
   $('summary').innerHTML = `<span>${list.length} / ${PLACES.length} 個地點${ME ? '（依離你的距離）' : '（依離地圖中心的距離）'}</span><span>${list.length > 200 ? '只列出最近 200 筆' : ''}</span>`;
   $('list').innerHTML = shown.length ? shown.map(p => `<div class="pl${p.id === SELECTED ? ' sel' : ''}" data-id="${esc(p.id)}"><span class="nm">${esc(p.name)}</span><span class="ds">${fmtDist(p.d)}</span>` +
-    `<span class="mt">${p.cats.map(c => `<span class="tag">${esc(c)}</span>`).join('')}${esc((p.lists || []).join('、'))}${isOpenNow(p) === true ? ' · <b style="color:#16A34A">營業中</b>' : isOpenNow(p) === false ? ' · 休息中' : ''}</span>` +
+    `<span class="mt">${p.cats.map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.cc ? esc(ccName(p.cc)) + ' · ' : ''}${esc((p.lists || []).join('、'))}${p.saved ? ' · 存於 ' + esc(p.saved) : ''}${isOpenNow(p) === true ? ' · <b style="color:#16A34A">營業中</b>' : isOpenNow(p) === false ? ' · 休息中' : ''}</span>` +
     (p.note ? `<span class="nt">📝 ${esc(p.note)}</span>` : '') + '</div>').join('')
     : `<div class="empty">${PLACES.length ? '沒有符合的地點，試試放寬篩選' : '還沒有資料。按右上角「⋯」匯入 Google Takeout 檔案，或載入示範資料。'}</div>`;
   $('menuInfo').textContent = `目前有 ${PLACES.length} 個地點${PLACES.length ? '、' + new Set(PLACES.flatMap(p => p.lists || [])).size + ' 個清單' : ''}。`;
@@ -194,7 +199,7 @@ $('q').value = UI.q;
 $('q').addEventListener('input', e => { UI.q = e.target.value.trim(); renderSoon(); });
 $('btnFilter').onclick = () => { renderPanel(); $('filterPanel').hidden = !$('filterPanel').hidden; };
 $('btnDone').onclick = () => { $('filterPanel').hidden = true; };
-$('btnClear').onclick = () => { UI = Object.assign(UI, { dist: 0, cats: [], lists: [], open: false }); renderPanel(); render(); };
+$('btnClear').onclick = () => { UI = Object.assign(UI, { dist: 0, cats: [], lists: [], countries: [], open: false }); renderPanel(); render(); };
 $('btnMenu').onclick = () => { $('menu').hidden = false; };
 $('btnCloseMenu').onclick = () => { $('menu').hidden = true; };
 $('chips').addEventListener('click', e => {
@@ -207,7 +212,7 @@ $('chips').addEventListener('click', e => {
 $('filterPanel').addEventListener('click', e => {
   const b = e.target.closest('button[data-v]'); if (!b) return;
   const id = b.parentElement.id, v = b.dataset.v, tog = (arr) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat(v);
-  if (id === 'fDist') UI.dist = +v; else if (id === 'fCat') UI.cats = tog(UI.cats); else if (id === 'fList') UI.lists = tog(UI.lists); else if (id === 'fOpen') UI.open = v === '1';
+  if (id === 'fDist') UI.dist = +v; else if (id === 'fCat') UI.cats = tog(UI.cats); else if (id === 'fList') UI.lists = tog(UI.lists); else if (id === 'fCountry') UI.countries = tog(UI.countries || []); else if (id === 'fOpen') UI.open = v === '1';
   renderPanel(); render();
 });
 $('list').addEventListener('click', e => { const el = e.target.closest('.pl'); if (!el) return; const p = visible().find(x => x.id === el.dataset.id); if (p) select(p); });
@@ -238,10 +243,14 @@ function fromGeoJSON(text, list) {
     let lat = +g[1], lng = +g[0];
     const gc = loc['Geo Coordinates'] || loc.geoCoordinates;
     if ((!lat && !lng) && gc) { lat = +gc.Latitude || +gc.latitude; lng = +gc.Longitude || +gc.longitude; }
-    const name = pr.Title || pr.title || pr.name || loc['Business Name'] || '';
-    if (!name) return;
-    const rec = { name: clip(name), address: clip(loc.Address || loc.address || ''), note: clip(pr.Comment || pr.Note || pr.note || ''), url: safeUrl(pr['Google Maps URL'] || pr.google_maps_url || ''), lists: [clip(list)] };
-    if (lat || lng) out.push(Object.assign(rec, { lat, lng })); else { const c = coordsFromUrl(rec.url); if (c) out.push(Object.assign(rec, c)); else miss.push(rec); }
+    const url = safeUrl(pr['Google Maps URL'] || pr.google_maps_url || '');
+    if (!lat && !lng) { const c = coordsFromUrl(url); if (c) { lat = c.lat; lng = c.lng; } }
+    let name = pr.Title || pr.title || pr.name || loc['Business Name'] || loc.name || loc.Name || '';
+    const unnamed = !name;
+    if (unnamed) { if (!lat && !lng) return; name = `未命名地點（${lat.toFixed(4)}, ${lng.toFixed(4)}）`; }
+    const rec = { name: clip(name), address: clip(loc.Address || loc.address || ''), note: unnamed ? '' : clip(pr.Comment || pr.Note || pr.note || ''), url,
+      lists: [clip(list)], cc: String(loc.country_code || loc['Country Code'] || '').slice(0, 2).toUpperCase(), saved: String(pr.date || '').slice(0, 7), unnamed };
+    if (lat || lng) out.push(Object.assign(rec, { lat, lng })); else miss.push(rec);
   });
   return { out, miss };
 }
@@ -314,7 +323,7 @@ $('fileIn').addEventListener('change', async e => {
   $('importMsg').textContent = `新增 ${added} 個地點（重複的已合併）。\n` + acc.files.join('\n') +
     (acc.miss.length ? `\n\n有 ${acc.miss.length} 筆沒有座標（例如「Saved」CSV 只有名稱與連結），目前先不顯示；第二階段會用 Google Places 補座標。` : '');
   e.target.value = ''; render();
-  if (PLACES.length) map.fitBounds(PLACES.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 15 });
+  if (PLACES.length && !ME) map.fitBounds(PLACES.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 15 });
 });
 $('btnWipe').onclick = () => { if (confirm('清除手機上的所有地點資料？（Google 地圖裡的不受影響）')) { PLACES = []; store.set('places:v1', []); SELECTED = null; render(); $('importMsg').textContent = ''; } };
 $('btnDemo').onclick = () => {
@@ -334,6 +343,6 @@ $('btnDemo').onclick = () => {
 /* ---------- 啟動 ---------- */
 PLACES.forEach(p => { if (!p.cats) p.cats = guessCats(p); });
 render();
-if (PLACES.length) map.fitBounds(PLACES.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 15 });
 startGeo();
+setTimeout(() => { if (!ME && PLACES.length) map.fitBounds(PLACES.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 15 }); }, 3500);   // 沒有定位（或被拒絕）才縮放到全部地點
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('sw.js').catch(() => { });
