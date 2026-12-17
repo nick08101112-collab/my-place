@@ -95,6 +95,7 @@ const ccName = c => { try { return new Intl.DisplayNames(['zh-TW'], { type: 'reg
 const hasHours = () => PLACES.some(p => p.hours && p.hours.periods);
 const monthsAgo = d => { if (!d) return null; const [y, m] = d.split('-').map(Number), n = new Date(); return (n.getFullYear() - y) * 12 + (n.getMonth() + 1 - m) - (n.getDate() < (+d.slice(8, 10) || 1) && d.length > 7 ? 1 : 0); };
 const agoLabel = d => { const m = monthsAgo(d); return m == null ? '' : m <= 0 ? '本月加入' : m < 12 ? `${m} 個月前加入` : `${Math.floor(m / 12)} 年前加入`; };
+const DIST_STEPS = [0, 1000, 2000, 5000];
 const ADDED = { '1m': 1, '3m': 3, '6m': 6, '1y': 12 };
 
 /* ---------- 搜尋與篩選 ---------- */
@@ -259,7 +260,7 @@ function renderChips() {
   $('chips').innerHTML =
     `<button class="chip${UI.inView ? ' on' : ''}" data-k="view">此區域</button>` +
     (hasHours() ? `<button class="chip${UI.open ? ' on' : ''}" data-k="open">營業中</button>` : '') +
-    `<button class="chip${UI.dist === 1000 ? ' on' : ''}" data-k="d1">1 km 內</button>` +
+    `<button class="chip${UI.dist ? ' on' : ''}" data-k="d1">${UI.dist ? fmtDist(UI.dist) + ' 內' : '距離'}</button>` +
     subs.map(([t, n]) => `<button class="chip${UI.subs.includes(t) ? ' on' : ''}" data-sub="${esc(t)}">${esc(t)}<small>${n}</small></button>`).join('');
   const n = (UI.dist ? 1 : 0) + UI.lists.length + (UI.countries || []).length + (UI.open ? 1 : 0) + (UI.inView ? 1 : 0) + (UI.added ? 1 : 0) + UI.subs.length + (UI.cat !== '全部' ? 1 : 0);
   $('fcount').textContent = n || '';
@@ -333,7 +334,7 @@ $('chips').addEventListener('click', e => {
   const tog = (arr, v) => arr.includes(v) ? arr.filter(c => c !== v) : arr.concat(v);
   if (b.dataset.k === 'open') UI.open = !UI.open;
   else if (b.dataset.k === 'view') UI.inView = !UI.inView;
-  else if (b.dataset.k === 'd1') UI.dist = UI.dist === 1000 ? 0 : 1000;
+  else if (b.dataset.k === 'd1') UI.dist = DIST_STEPS[(DIST_STEPS.indexOf(UI.dist) + 1) % DIST_STEPS.length];   // 點一下 1 km → 再點 2 km → 5 km → 再點取消
   else if (b.dataset.sub) UI.subs = tog(UI.subs, b.dataset.sub);
   render();
 });
