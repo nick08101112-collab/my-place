@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="我的地標">
+<meta name="theme-color" content="#0F7B6C">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+<title>我的地標</title>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="top">
+  <div id="searchbar">
+    <input id="q" type="search" placeholder="搜尋我存的地點：義大利餐廳、咖啡、拉麵…" autocomplete="off" enterkeyhint="search">
+    <button id="btnFilter" aria-label="篩選">篩選<span id="fcount"></span></button>
+    <button id="btnMenu" aria-label="設定">⋯</button>
+  </div>
+  <div id="chips"></div>
+</div>
+
+<div id="filterPanel" hidden>
+  <div class="fp-row"><b>距離</b><div class="seg" id="fDist"></div></div>
+  <div class="fp-row"><b>類別</b><div class="seg wrap" id="fCat"></div></div>
+  <div class="fp-row" id="rowList"><b>清單</b><div class="seg wrap" id="fList"></div></div>
+  <div class="fp-row"><b>營業時間</b><div class="seg" id="fOpen"></div></div>
+  <div class="fp-actions"><button id="btnClear">清除篩選</button><button id="btnDone" class="pri">完成</button></div>
+</div>
+
+<div id="sheet" class="peek">
+  <div id="handle"><span></span></div>
+  <div id="summary"></div>
+  <div id="list"></div>
+</div>
+
+<button id="btnLocate" aria-label="我的位置">◎</button>
+
+<div id="menu" hidden>
+  <div class="menu-card">
+    <h3>我的地標</h3>
+    <p id="menuInfo"></p>
+    <label class="filebtn">匯入 Google Takeout 檔案<input id="fileIn" type="file" multiple accept=".zip,.json,.geojson,.csv,.kml"></label>
+    <p class="hint">支援 Takeout 的 zip，或裡面的 Saved Places.json、各清單的 CSV、My Maps 的 KML。資料只存在這支手機的瀏覽器裡，不會上傳。</p>
+    <div id="importMsg"></div>
+    <button id="btnDemo">載入示範資料</button>
+    <button id="btnWipe" class="danger">清除所有資料</button>
+    <button id="btnCloseMenu" class="pri">關閉</button>
+  </div>
+</div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

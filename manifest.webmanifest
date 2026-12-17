@@ -1,0 +1,12 @@
+{
+  "name": "我的地標",
+  "short_name": "我的地標",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#EEF1F3",
+  "theme_color": "#0F7B6C",
+  "icons": [
+    {"src": "icon-180.png", "sizes": "180x180", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

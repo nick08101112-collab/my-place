@@ -1,0 +1,327 @@
+'use strict';
+/* 我的地標：把 Google 地圖存過的地點放在手機上，到當地快速搜尋。資料只存在瀏覽器（localStorage），沒有後端。 */
+
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 空間滿了就略過 */ } }
+};
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let PLACES = store.get('places:v1', []);
+let UI = Object.assign({ q: '', dist: 0, cats: [], lists: [], open: false }, store.get('ui:v1', {}));
+let ME = null;                       // {lat,lng,acc}
+let SELECTED = null;
+
+/* ---------- 類別（用名稱／備註的關鍵字猜；搜尋時「義大利餐廳」會對到「義式」） ---------- */
+const CATS = [
+  ['義式', /義大利|義式|pasta|pizza|trattoria|ristorante|osteria|italian|披薩|意麵|燉飯|risotto/i],
+  ['日式', /壽司|寿司|拉麵|拉面|ramen|sushi|居酒屋|izakaya|燒肉|烧肉|日式|丼|和食|天婦羅|udon|烏龍|japanese|串燒|日本料理/i],
+  ['咖啡', /cafe|café|coffee|咖啡|珈琲|espresso|roaster|焙煎/i],
+  ['酒吧', /\bbar\b|pub\b|酒吧|酒館|調酒|cocktail|brewery|啤酒|wine|葡萄酒/i],
+  ['甜點', /dessert|甜點|蛋糕|bakery|烘焙|麵包|gelato|冰淇淋|patisserie|pastry|豆花|sweets|巧克力/i],
+  ['早午餐', /brunch|早午餐|breakfast|早餐/i],
+  ['火鍋燒烤', /火鍋|hot ?pot|烤肉|bbq|barbecue|燒烤|炭烤|steak|牛排/i],
+  ['中式', /小吃|麵館|滷肉|餃|中式|台菜|熱炒|粥|便當|包子|豆漿|牛肉麵|dim sum|點心|noodle|chinese/i],
+  ['異國', /thai|泰式|越南|vietnam|韓式|korean|印度|indian|墨西哥|mexican|法式|french|德式|burger|漢堡|tapas|西班牙|土耳其|中東/i],
+  ['景點', /museum|park\b|temple|博物館|美術館|公園|寺|廟|夜市|觀景|展覽|步道|海灘|beach|教堂|castle|古蹟|garden|tower|塔|景點|山/i],
+  ['住宿', /hotel|hostel|民宿|旅館|飯店|resort|\binn\b|ryokan|旅店/i],
+  ['購物', /mall|shop|store|商場|市集|百貨|outlet|market|超市|書店|bookstore|選物/i]
+];
+const STOP = ['餐廳', '餐厅', 'restaurant', '好吃', '美食', '推薦', '附近', '店'];
+const COLOR = { 義式: '#DC2626', 日式: '#E11D48', 咖啡: '#92400E', 酒吧: '#7C3AED', 甜點: '#DB2777', 早午餐: '#D97706', 火鍋燒烤: '#EA580C', 中式: '#CA8A04', 異國: '#0891B2', 景點: '#16A34A', 住宿: '#2563EB', 購物: '#0D9488', 其他: '#6B7280' };
+const guessCats = p => { const t = [p.name, p.note, p.address, (p.tags || []).join(' ')].join(' '); const c = CATS.filter(([, rx]) => rx.test(t)).map(x => x[0]); return c.length ? c : ['其他']; };
+
+/* ---------- 距離／營業時間 ---------- */
+function dist(a, b) {
+  const R = 6371000, r = x => x * Math.PI / 180, dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const fmtDist = m => m == null ? '' : m < 950 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' km';
+/* hours 格式跟 Google Places 一樣：{periods:[{open:{day,hour,minute},close:{day,hour,minute}}]}，day 0＝週日。第二階段補資料後這裡就會生效 */
+function isOpenNow(p, now = new Date()) {
+  const per = p.hours && p.hours.periods;
+  if (!per || !per.length) return null;
+  if (per.length === 1 && !per[0].close) return true;                       // 24 小時營業
+  const t = now.getDay() * 1440 + now.getHours() * 60 + now.getMinutes();
+  return per.some(x => {
+    if (!x.open || !x.close) return false;
+    const a = x.open.day * 1440 + x.open.hour * 60 + (x.open.minute || 0);
+    let b = x.close.day * 1440 + x.close.hour * 60 + (x.close.minute || 0);
+    if (b <= a) b += 7 * 1440;
+    return (t >= a && t < b) || (t + 7 * 1440 >= a && t + 7 * 1440 < b);
+  });
+}
+const hasHours = () => PLACES.some(p => p.hours && p.hours.periods);
+
+/* ---------- 搜尋與篩選 ---------- */
+function matches(p, q) {
+  const tokens = q.toLowerCase().split(/\s+/).filter(Boolean).filter(t => !STOP.includes(t));
+  if (!tokens.length) return true;
+  const hay = [p.name, p.address, p.note, (p.lists || []).join(' '), (p.cats || []).join(' '), (p.tags || []).join(' ')].join(' ').toLowerCase();
+  return tokens.every(t => {
+    if (hay.includes(t)) return true;
+    const base = STOP.reduce((s, w) => s.replace(w, ''), t);             // 「義大利餐廳」→「義大利」
+    if (base && base !== t && hay.includes(base)) return true;
+    return CATS.some(([name, rx]) => (p.cats || []).includes(name) && rx.test(t));
+  });
+}
+function visible() {
+  const ref = ME || (window.map ? map.getCenter() : null);
+  let out = PLACES.map(p => Object.assign({}, p, { d: ref ? dist(ref, p) : null }));
+  out = out.filter(p => matches(p, UI.q));
+  if (UI.dist) out = out.filter(p => p.d != null && p.d <= UI.dist);
+  if (UI.cats.length) out = out.filter(p => p.cats.some(c => UI.cats.includes(c)));
+  if (UI.lists.length) out = out.filter(p => (p.lists || []).some(l => UI.lists.includes(l)));
+  if (UI.open) out = out.filter(p => isOpenNow(p) === true);
+  return out.sort((a, b) => (a.d == null) - (b.d == null) || a.d - b.d);
+}
+
+/* ---------- 地圖 ---------- */
+const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([25.04, 121.55], 13);
+window.map = map;
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+L.control.zoom({ position: 'topright' }).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let meMarker = null, meCircle = null, markers = new Map();
+
+function popupHtml(p) {
+  const g = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`;
+  const a = `https://maps.apple.com/?daddr=${p.lat},${p.lng}&dirflg=d`;
+  return `<div class="pp"><b>${esc(p.name)}</b><div>${(p.cats || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.d != null ? ' ' + fmtDist(p.d) : ''}</div>` +
+    (p.address ? `<div>${esc(p.address)}</div>` : '') + (p.note ? `<div>📝 ${esc(p.note)}</div>` : '') +
+    ((p.lists || []).length ? `<div class="hint" style="color:#6B7280">${esc(p.lists.join('、'))}</div>` : '') +
+    `<div class="row"><a href="${g}" target="_blank" rel="noopener">Google 導航</a><a class="alt" href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${p.url ? `<a class="alt" href="${esc(p.url)}" target="_blank" rel="noopener">原頁面</a>` : ''}</div></div>`;
+}
+function drawMarkers(list) {
+  layer.clearLayers(); markers = new Map();
+  list.forEach(p => {
+    const m = L.circleMarker([p.lat, p.lng], { radius: 8, weight: 2, color: '#fff', fillColor: COLOR[p.cats[0]] || COLOR['其他'], fillOpacity: .95 });
+    m.on('click', () => select(p, false));
+    m.addTo(layer); markers.set(p.id, m);
+  });
+}
+function select(p, fly = true) {
+  SELECTED = p.id;
+  const m = markers.get(p.id);
+  if (fly) map.flyTo([p.lat, p.lng], Math.max(map.getZoom(), 16), { duration: .6 });
+  if (m) m.bindPopup(popupHtml(p), { autoPan: true, offset: [0, -4] }).openPopup();
+  document.querySelectorAll('.pl').forEach(el => el.classList.toggle('sel', el.dataset.id === p.id));
+  const el = document.querySelector(`.pl[data-id="${CSS.escape(p.id)}"]`);
+  if (el) el.scrollIntoView({ block: 'nearest' });
+  if (fly) setSheet('peek');
+}
+
+/* ---------- 畫面 ---------- */
+function renderChips() {
+  const items = [['open', '營業中', hasHours()], ['d1', '1 km 內', true]];
+  const topCats = CATS.map(c => c[0]).filter(c => PLACES.some(p => p.cats.includes(c))).slice(0, 8);
+  $('chips').innerHTML =
+    (hasHours() ? `<button class="chip${UI.open ? ' on' : ''}" data-k="open">營業中</button>` : '') +
+    `<button class="chip${UI.dist === 1000 ? ' on' : ''}" data-k="d1">1 km 內</button>` +
+    topCats.map(c => `<button class="chip${UI.cats.includes(c) ? ' on' : ''}" data-cat="${c}">${c}</button>`).join('');
+  const n = (UI.dist ? 1 : 0) + UI.cats.length + UI.lists.length + (UI.open ? 1 : 0);
+  $('fcount').textContent = n || '';
+}
+function renderPanel() {
+  const seg = (id, opts, cur, multi) => { $(id).innerHTML = opts.map(([v, label, dis]) => `<button data-v="${esc(v)}" class="${(multi ? cur.includes(v) : cur === v) ? 'on' : ''}"${dis ? ' disabled' : ''}>${esc(label)}</button>`).join(''); };
+  seg('fDist', [[0, '不限'], [500, '500 m'], [1000, '1 km'], [3000, '3 km'], [10000, '10 km']].map(x => [String(x[0]), x[1]]), String(UI.dist), false);
+  seg('fCat', CATS.map(c => c[0]).concat(['其他']).filter(c => PLACES.some(p => p.cats.includes(c))).map(c => [c, c]), UI.cats, true);
+  const lists = [...new Set(PLACES.flatMap(p => p.lists || []))];
+  $('rowList').style.display = lists.length > 1 ? '' : 'none';
+  seg('fList', lists.map(l => [l, l]), UI.lists, true);
+  seg('fOpen', [['0', '不限'], ['1', hasHours() ? '營業中' : '營業中（需第二階段資料）', !hasHours()]], UI.open ? '1' : '0', false);
+}
+function render() {
+  const list = visible();
+  drawMarkers(list);
+  renderChips();
+  const shown = list.slice(0, 200);
+  $('summary').innerHTML = `<span>${list.length} / ${PLACES.length} 個地點${ME ? '（依離你的距離）' : '（依離地圖中心的距離）'}</span><span>${list.length > 200 ? '只列出最近 200 筆' : ''}</span>`;
+  $('list').innerHTML = shown.length ? shown.map(p => `<div class="pl${p.id === SELECTED ? ' sel' : ''}" data-id="${esc(p.id)}"><span class="nm">${esc(p.name)}</span><span class="ds">${fmtDist(p.d)}</span>` +
+    `<span class="mt">${p.cats.map(c => `<span class="tag">${esc(c)}</span>`).join('')}${esc((p.lists || []).join('、'))}${isOpenNow(p) === true ? ' · <b style="color:#16A34A">營業中</b>' : isOpenNow(p) === false ? ' · 休息中' : ''}</span>` +
+    (p.note ? `<span class="nt">📝 ${esc(p.note)}</span>` : '') + '</div>').join('')
+    : `<div class="empty">${PLACES.length ? '沒有符合的地點，試試放寬篩選' : '還沒有資料。按右上角「⋯」匯入 Google Takeout 檔案，或載入示範資料。'}</div>`;
+  $('menuInfo').textContent = `目前有 ${PLACES.length} 個地點${PLACES.length ? '、' + new Set(PLACES.flatMap(p => p.lists || [])).size + ' 個清單' : ''}。`;
+  store.set('ui:v1', UI);
+}
+let rT = null;
+const renderSoon = () => { clearTimeout(rT); rT = setTimeout(render, 120); };
+
+/* ---------- 底部面板（拖曳或點一下切換高度） ---------- */
+function setSheet(s) { const el = $('sheet'); el.className = s; document.body.className = s; }
+(function () {
+  const h = $('handle'); let y0 = null, moved = false;
+  h.addEventListener('pointerdown', e => { y0 = e.clientY; moved = false; h.setPointerCapture(e.pointerId); });
+  h.addEventListener('pointermove', e => { if (y0 != null && Math.abs(e.clientY - y0) > 8) moved = true; });
+  h.addEventListener('pointerup', e => {
+    if (y0 == null) return;
+    const dy = e.clientY - y0, cur = $('sheet').className; y0 = null;
+    const order = ['peek', 'half', 'full'], i = order.indexOf(cur);
+    if (!moved) return setSheet(order[(i + 1) % 3]);
+    setSheet(order[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1)))]);
+  });
+})();
+setSheet('half');
+
+/* ---------- 定位 ---------- */
+function onPos(pos) {
+  const first = !ME;
+  ME = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy };
+  if (!meMarker) {
+    meMarker = L.marker([ME.lat, ME.lng], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16] }), zIndexOffset: 1000 }).addTo(map);
+    meCircle = L.circle([ME.lat, ME.lng], { radius: ME.acc, weight: 1, color: '#2563EB', fillOpacity: .08 }).addTo(map);
+  } else { meMarker.setLatLng([ME.lat, ME.lng]); meCircle.setLatLng([ME.lat, ME.lng]).setRadius(ME.acc); }
+  if (first) map.setView([ME.lat, ME.lng], 15);
+  renderSoon();
+}
+function startGeo() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.watchPosition(onPos, () => { }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
+}
+$('btnLocate').onclick = () => { if (ME) map.flyTo([ME.lat, ME.lng], 16, { duration: .6 }); else startGeo(); };
+
+/* ---------- 事件 ---------- */
+$('q').value = UI.q;
+$('q').addEventListener('input', e => { UI.q = e.target.value.trim(); renderSoon(); });
+$('btnFilter').onclick = () => { renderPanel(); $('filterPanel').hidden = !$('filterPanel').hidden; };
+$('btnDone').onclick = () => { $('filterPanel').hidden = true; };
+$('btnClear').onclick = () => { UI = Object.assign(UI, { dist: 0, cats: [], lists: [], open: false }); renderPanel(); render(); };
+$('btnMenu').onclick = () => { $('menu').hidden = false; };
+$('btnCloseMenu').onclick = () => { $('menu').hidden = true; };
+$('chips').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.k === 'open') UI.open = !UI.open;
+  else if (b.dataset.k === 'd1') UI.dist = UI.dist === 1000 ? 0 : 1000;
+  else if (b.dataset.cat) UI.cats = UI.cats.includes(b.dataset.cat) ? UI.cats.filter(c => c !== b.dataset.cat) : UI.cats.concat(b.dataset.cat);
+  render();
+});
+$('filterPanel').addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]'); if (!b) return;
+  const id = b.parentElement.id, v = b.dataset.v, tog = (arr) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat(v);
+  if (id === 'fDist') UI.dist = +v; else if (id === 'fCat') UI.cats = tog(UI.cats); else if (id === 'fList') UI.lists = tog(UI.lists); else if (id === 'fOpen') UI.open = v === '1';
+  renderPanel(); render();
+});
+$('list').addEventListener('click', e => { const el = e.target.closest('.pl'); if (!el) return; const p = visible().find(x => x.id === el.dataset.id); if (p) select(p); });
+
+/* ---------- 匯入 Google Takeout ---------- */
+function parseCSV(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; if (row.some(x => x !== '')) rows.push(row); row = []; }
+    else cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); if (row.some(x => x !== '')) rows.push(row); }
+  return rows;
+}
+function coordsFromUrl(u) {
+  u = decodeURIComponent(String(u || ''));
+  let m = u.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/) || u.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || u.match(/[?&](?:q|ll|query|destination)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/);
+  return m ? { lat: +m[1], lng: +m[2] } : null;
+}
+function fromGeoJSON(text, list) {
+  const j = JSON.parse(text), out = [], miss = [];
+  (j.features || []).forEach(f => {
+    const pr = f.properties || {}, loc = pr.Location || pr.location || {}, g = (f.geometry && f.geometry.coordinates) || [];
+    let lat = +g[1], lng = +g[0];
+    const gc = loc['Geo Coordinates'] || loc.geoCoordinates;
+    if ((!lat && !lng) && gc) { lat = +gc.Latitude || +gc.latitude; lng = +gc.Longitude || +gc.longitude; }
+    const name = pr.Title || pr.title || pr.name || loc['Business Name'] || '';
+    if (!name) return;
+    const rec = { name, address: loc.Address || loc.address || '', note: pr.Comment || pr.Note || pr.note || '', url: pr['Google Maps URL'] || pr.google_maps_url || '', lists: [list] };
+    if (lat || lng) out.push(Object.assign(rec, { lat, lng })); else { const c = coordsFromUrl(rec.url); if (c) out.push(Object.assign(rec, c)); else miss.push(rec); }
+  });
+  return { out, miss };
+}
+function fromCSV(text, list) {
+  const rows = parseCSV(text); if (rows.length < 2) return { out: [], miss: [] };
+  const h = rows[0].map(x => x.trim().toLowerCase()), ix = k => h.findIndex(x => k.includes(x));
+  const iT = ix(['title', '標題', '名稱', 'name']), iN = ix(['note', '備註', '附註', 'comment', '註解']), iU = ix(['url', '網址']), iG = ix(['tags', '標籤']);
+  const out = [], miss = [];
+  rows.slice(1).forEach(r => {
+    const name = (r[iT] || '').trim(); if (!name) return;
+    const rec = { name, address: '', note: [r[iN]].filter(Boolean).join(' '), url: r[iU] || '', tags: (r[iG] || '').split(/[;,]/).map(s => s.trim()).filter(Boolean), lists: [list] };
+    const c = coordsFromUrl(rec.url);
+    if (c) out.push(Object.assign(rec, c)); else miss.push(rec);
+  });
+  return { out, miss };
+}
+function fromKML(text, list) {
+  const d = new DOMParser().parseFromString(text, 'text/xml'), out = [];
+  d.querySelectorAll('Placemark').forEach(pm => {
+    const c = (pm.querySelector('Point coordinates') || {}).textContent; if (!c) return;
+    const [lng, lat] = c.trim().split(',').map(Number);
+    const name = (pm.querySelector('name') || {}).textContent || ''; if (!name) return;
+    const desc = ((pm.querySelector('description') || {}).textContent || '').replace(/<[^>]+>/g, ' ').trim();
+    out.push({ name, lat, lng, address: '', note: desc.slice(0, 200), url: '', lists: [list] });
+  });
+  return { out, miss: [] };
+}
+const baseName = n => n.split('/').pop().replace(/\.[^.]+$/, '');
+async function readFile(file, acc) {
+  const n = file.name.toLowerCase();
+  if (n.endsWith('.zip')) {
+    const z = await JSZip.loadAsync(file);
+    for (const name of Object.keys(z.files)) {
+      const f = z.files[name]; if (f.dir || !/\.(json|geojson|csv|kml)$/i.test(name)) continue;
+      if (/labeled|標籤地點|commute|timeline|時間軸|reviews|評論/i.test(name) && !/saved|已儲存/i.test(name)) continue;
+      add(acc, name, await f.async('string'));
+    }
+  } else add(acc, file.name, await file.text());
+}
+function add(acc, name, text) {
+  const list = baseName(name).replace(/^Saved Places$/i, '已儲存的地點');
+  try {
+    const r = /\.(json|geojson)$/i.test(name) ? fromGeoJSON(text, list) : /\.csv$/i.test(name) ? fromCSV(text, list) : fromKML(text, list);
+    acc.out.push(...r.out); acc.miss.push(...r.miss); acc.files.push(`${baseName(name)}：${r.out.length} 筆${r.miss.length ? '（另有 ' + r.miss.length + ' 筆沒有座標）' : ''}`);
+  } catch (e) { acc.files.push(`${baseName(name)}：讀取失敗（${e.message}）`); }
+}
+function merge(incoming) {
+  const key = p => p.name.trim().toLowerCase() + '|' + p.lat.toFixed(4) + '|' + p.lng.toFixed(4);
+  const by = new Map(PLACES.map(p => [key(p), p]));
+  let added = 0;
+  incoming.forEach(p => {
+    const k = key(p), ex = by.get(k);
+    if (ex) { ex.lists = [...new Set([...(ex.lists || []), ...(p.lists || [])])]; ex.note = ex.note || p.note; ex.url = ex.url || p.url; return; }
+    p.id = 'p' + (Math.abs([...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7))).toString(36);
+    p.cats = guessCats(p); by.set(k, p); added++;
+  });
+  PLACES = [...by.values()]; store.set('places:v1', PLACES);
+  return added;
+}
+$('fileIn').addEventListener('change', async e => {
+  const acc = { out: [], miss: [], files: [] };
+  $('importMsg').textContent = '讀取中…';
+  for (const f of e.target.files) await readFile(f, acc);
+  const added = merge(acc.out);
+  $('importMsg').textContent = `新增 ${added} 個地點（重複的已合併）。\n` + acc.files.join('\n') +
+    (acc.miss.length ? `\n\n有 ${acc.miss.length} 筆沒有座標（例如「Saved」CSV 只有名稱與連結），目前先不顯示；第二階段會用 Google Places 補座標。` : '');
+  e.target.value = ''; render();
+  if (PLACES.length) map.fitBounds(PLACES.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 15 });
+});
+$('btnWipe').onclick = () => { if (confirm('清除手機上的所有地點資料？（Google 地圖裡的不受影響）')) { PLACES = []; store.set('places:v1', []); SELECTED = null; render(); $('importMsg').textContent = ''; } };
+$('btnDemo').onclick = () => {
+  const d = (n, lat, lng, note, list, extra) => Object.assign({ name: n, lat, lng, note, address: '', url: '', lists: [list] }, extra || {});
+  const open = (h1, h2) => ({ hours: { periods: [0, 1, 2, 3, 4, 5, 6].map(day => ({ open: { day, hour: h1, minute: 0 }, close: { day, hour: h2, minute: 0 } })) } });
+  merge([
+    d('Trattoria 巷口', 25.0337, 121.5436, '手工寬麵、提拉米蘇', '想去', open(11, 22)), d('Pizzeria Luna 披薩', 25.0412, 121.5498, '窯烤瑪格麗特', '想去', open(17, 23)),
+    d('Osteria 小巷義式料理', 25.0268, 121.5434, '燉飯不錯', '旅遊推薦', open(12, 21)), d('一蘭風拉麵 信義店', 25.0398, 121.5641, '', '想去', open(10, 22)),
+    d('轉角咖啡 Corner Coffee', 25.0352, 121.5448, '手沖、有插座', '旅遊推薦', open(8, 18)), d('Gelato Lab 義式冰淇淋', 25.0301, 121.5502, '開心果口味', '想去', open(12, 22)),
+    d('夜光酒吧 Night Bar', 25.0422, 121.5457, '調酒', '想去', open(19, 24)), d('台北 101 觀景台', 25.0339, 121.5645, '日落前上去', '旅遊推薦'),
+    d('龍山寺', 25.0368, 121.4999, '', '想去'), d('誠品書店 信義店', 25.0397, 121.5659, '', '想去'), d('永康街牛肉麵', 25.0331, 121.5299, '紅燒半筋半肉', '想去', open(11, 21)),
+    d('微風南山 購物商場', 25.0345, 121.5672, '', '想去'), d('清晨早午餐 Brunch House', 25.0426, 121.5385, '歐姆蛋', '旅遊推薦', open(7, 15)), d('河岸民宿 Riverside Inn', 25.0508, 121.5206, '', '旅遊推薦')
+  ]);
+  render(); map.fitBounds(PLACES.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 15 }); $('menu').hidden = true;
+};
+
+/* ---------- 啟動 ---------- */
+PLACES.forEach(p => { if (!p.cats) p.cats = guessCats(p); });
+render();
+if (PLACES.length) map.fitBounds(PLACES.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 15 });
+startGeo();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('sw.js').catch(() => { });
