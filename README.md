@@ -22,3 +22,10 @@ python -m http.server 8791 --bind 127.0.0.1 → 瀏覽器開 http://127.0.0.1:87
 - 匯入的檔案視為不可信：連結只接受 http(s)，所有文字都經過跳脫後才顯示，檔案大小與筆數有上限。
 - 地圖圖磚來自 OpenStreetMap：它會看到你瀏覽的大約區域（圖磚座標）與網站網址，看不到你的地標清單。
 - GitHub Pages 的同一個帳號底下所有專案網站共用同一個網域（nick08101112-collab.github.io），瀏覽器儲存空間也共用。不要在這個帳號下放不信任的網頁。
+
+## 使用的開源程式庫（皆已放在 vendor 資料夾）
+- Leaflet 1.9.4（BSD-2-Clause）：地圖
+- Leaflet.markercluster 1.5.3（MIT）：把密集的標記聚合成數字
+- Fuse.js 7.0.0（Apache-2.0）：模糊搜尋
+- JSZip 3.10.1（MIT／GPLv3 雙授權，這裡以 MIT 使用）：讀 Takeout 的 zip
+- 地圖圖磚：OpenStreetMap（© OpenStreetMap contributors，ODbL），用 CSS 調淡

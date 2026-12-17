@@ -12,6 +12,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="vendor/MarkerCluster.css">
+<link rel="stylesheet" href="vendor/MarkerCluster.Default.css">
 <link rel="stylesheet" href="style.css">
 <title>我的地標</title>
 </head>
@@ -28,11 +30,12 @@
 </div>
 
 <div id="filterPanel" hidden>
-  <div class="fp-row"><b>距離</b><div class="seg" id="fDist"></div></div>
-  <div class="fp-row"><b>類別</b><div class="seg wrap" id="fCat"></div></div>
-  <div class="fp-row" id="rowList"><b>清單</b><div class="seg wrap" id="fList"></div></div>
-  <div class="fp-row" id="rowCountry"><b>國家／地區</b><div class="seg wrap" id="fCountry"></div></div>
-  <div class="fp-row"><b>營業時間</b><div class="seg" id="fOpen"></div></div>
+  <details class="fp" open><summary>距離</summary><div class="seg" id="fDist"></div></details>
+  <details class="fp" open><summary>類型</summary><div class="seg wrap" id="fKind"></div></details>
+  <details class="fp" open><summary>菜系</summary><div class="seg wrap" id="fCuisine"></div></details>
+  <details class="fp" id="rowList"><summary>清單</summary><div class="seg wrap" id="fList"></div></details>
+  <details class="fp" id="rowCountry"><summary>國家／地區</summary><div class="seg wrap" id="fCountry"></div></details>
+  <details class="fp"><summary>營業時間</summary><div class="seg" id="fOpen"></div></details>
   <div class="fp-actions"><button id="btnClear">清除篩選</button><button id="btnDone" class="pri">完成</button></div>
 </div>
 
@@ -63,6 +66,8 @@
 </div>
 
 <script src="vendor/leaflet.js"></script>
+<script src="vendor/leaflet.markercluster.js"></script>
+<script src="vendor/fuse.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="app.js"></script>
 </body>
