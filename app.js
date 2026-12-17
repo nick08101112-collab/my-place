@@ -1,4 +1,7 @@
 'use strict';
+/* 安全：萬一被嵌進別人的網頁（點擊劫持），跳出來；只對公開網址生效（本機 Hub 預覽會嵌進 iframe，不受影響） */
+if (/\.github\.io$/.test(location.hostname) && window.top !== window.self) { try { window.top.location = window.location.href; } catch (e) { document.body.innerHTML = ''; } }
+
 /* 我的地標：把 Google 地圖存過的地點放在手機上，到當地快速搜尋。資料只存在瀏覽器（localStorage），沒有後端。 */
 
 const $ = id => document.getElementById(id);
@@ -6,6 +9,10 @@ const store = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 空間滿了就略過 */ } }
 };
+/* 匯入的資料不可信：連結只允許 http(s)，避免 javascript: 之類的網址 */
+const safeUrl = u => { if (!u) return ''; try { const x = new URL(String(u || ''), 'https://www.google.com/'); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch (e) { return ''; } };
+const MAX_FILE = 50 * 1024 * 1024, MAX_PLACES = 20000, MAX_TEXT = 500;
+const clip = s => String(s == null ? '' : s).slice(0, MAX_TEXT);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let PLACES = store.get('places:v1', []);
@@ -92,7 +99,7 @@ function popupHtml(p) {
   return `<div class="pp"><b>${esc(p.name)}</b><div>${(p.cats || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.d != null ? ' ' + fmtDist(p.d) : ''}</div>` +
     (p.address ? `<div>${esc(p.address)}</div>` : '') + (p.note ? `<div>📝 ${esc(p.note)}</div>` : '') +
     ((p.lists || []).length ? `<div class="hint" style="color:#6B7280">${esc(p.lists.join('、'))}</div>` : '') +
-    `<div class="row"><a href="${g}" target="_blank" rel="noopener">Google 導航</a><a class="alt" href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${p.url ? `<a class="alt" href="${esc(p.url)}" target="_blank" rel="noopener">原頁面</a>` : ''}</div></div>`;
+    `<div class="row"><a href="${g}" target="_blank" rel="noopener">Google 導航</a><a class="alt" href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${safeUrl(p.url) ? `<a class="alt" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">原頁面</a>` : ''}</div></div>`;
 }
 function drawMarkers(list) {
   layer.clearLayers(); markers = new Map();
@@ -233,7 +240,7 @@ function fromGeoJSON(text, list) {
     if ((!lat && !lng) && gc) { lat = +gc.Latitude || +gc.latitude; lng = +gc.Longitude || +gc.longitude; }
     const name = pr.Title || pr.title || pr.name || loc['Business Name'] || '';
     if (!name) return;
-    const rec = { name, address: loc.Address || loc.address || '', note: pr.Comment || pr.Note || pr.note || '', url: pr['Google Maps URL'] || pr.google_maps_url || '', lists: [list] };
+    const rec = { name: clip(name), address: clip(loc.Address || loc.address || ''), note: clip(pr.Comment || pr.Note || pr.note || ''), url: safeUrl(pr['Google Maps URL'] || pr.google_maps_url || ''), lists: [clip(list)] };
     if (lat || lng) out.push(Object.assign(rec, { lat, lng })); else { const c = coordsFromUrl(rec.url); if (c) out.push(Object.assign(rec, c)); else miss.push(rec); }
   });
   return { out, miss };
@@ -245,7 +252,7 @@ function fromCSV(text, list) {
   const out = [], miss = [];
   rows.slice(1).forEach(r => {
     const name = (r[iT] || '').trim(); if (!name) return;
-    const rec = { name, address: '', note: [r[iN]].filter(Boolean).join(' '), url: r[iU] || '', tags: (r[iG] || '').split(/[;,]/).map(s => s.trim()).filter(Boolean), lists: [list] };
+    const rec = { name: clip(name), address: '', note: clip([r[iN]].filter(Boolean).join(' ')), url: safeUrl(r[iU]), tags: (r[iG] || '').split(/[;,]/).map(s => clip(s.trim())).filter(Boolean).slice(0, 10), lists: [clip(list)] };
     const c = coordsFromUrl(rec.url);
     if (c) out.push(Object.assign(rec, c)); else miss.push(rec);
   });
@@ -258,17 +265,20 @@ function fromKML(text, list) {
     const [lng, lat] = c.trim().split(',').map(Number);
     const name = (pm.querySelector('name') || {}).textContent || ''; if (!name) return;
     const desc = ((pm.querySelector('description') || {}).textContent || '').replace(/<[^>]+>/g, ' ').trim();
-    out.push({ name, lat, lng, address: '', note: desc.slice(0, 200), url: '', lists: [list] });
+    if (!isFinite(lat) || !isFinite(lng)) return;
+    out.push({ name: clip(name), lat, lng, address: '', note: desc.slice(0, 200), url: '', lists: [clip(list)] });
   });
   return { out, miss: [] };
 }
 const baseName = n => n.split('/').pop().replace(/\.[^.]+$/, '');
 async function readFile(file, acc) {
   const n = file.name.toLowerCase();
+  if (file.size > MAX_FILE) { acc.files.push(`${file.name}：檔案太大（超過 50 MB），略過`); return; }
   if (n.endsWith('.zip')) {
     const z = await JSZip.loadAsync(file);
     for (const name of Object.keys(z.files)) {
       const f = z.files[name]; if (f.dir || !/\.(json|geojson|csv|kml)$/i.test(name)) continue;
+      if ((f._data && f._data.uncompressedSize || 0) > MAX_FILE) { acc.files.push(`${baseName(name)}：解壓後太大，略過`); continue; }
       if (/labeled|標籤地點|commute|timeline|時間軸|reviews|評論/i.test(name) && !/saved|已儲存/i.test(name)) continue;
       add(acc, name, await f.async('string'));
     }
@@ -286,6 +296,8 @@ function merge(incoming) {
   const by = new Map(PLACES.map(p => [key(p), p]));
   let added = 0;
   incoming.forEach(p => {
+    if (!isFinite(p.lat) || !isFinite(p.lng) || Math.abs(p.lat) > 90 || Math.abs(p.lng) > 180) return;
+    if (by.size >= MAX_PLACES) return;
     const k = key(p), ex = by.get(k);
     if (ex) { ex.lists = [...new Set([...(ex.lists || []), ...(p.lists || [])])]; ex.note = ex.note || p.note; ex.url = ex.url || p.url; return; }
     p.id = 'p' + (Math.abs([...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7))).toString(36);
