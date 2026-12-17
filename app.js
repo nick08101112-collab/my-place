@@ -258,7 +258,7 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = fals
 /* 在目前的篩選結果裡隨機挑一間：沒評分的也會抽（權重 1）、2 星（權重 2）、3 星（權重 3）；評 0 星（不推薦）或 1 星的不抽 */
 let LAST_PICK = null;
 function randomPick() {
-  const pool = visible().filter(p => { const r = rating(p.id); return r == null || r >= 2; });
+  const pool = visible().filter(p => { const r = rating(p.id); return !p.closed && (r == null || r >= 2); });
   if (!pool.length) { toast('目前篩選條件下沒有可以抽的地點（0、1 星的不抽）。'); return; }
   const cand = pool.length > 1 ? pool.filter(p => p.id !== LAST_PICK) : pool;
   const w = p => { const r = rating(p.id); return r == null ? 1 : r; };
@@ -313,7 +313,7 @@ function showCard(p) {
   const g = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, a = `https://maps.apple.com/?daddr=${p.lat},${p.lng}&dirflg=d`;
   const meta = [fmtDist(p.d), p.cc ? ccName(p.cc) : '', (p.lists || []).join('、'), agoLabel(p.saved)].filter(Boolean).join(' · ');
   $('card').innerHTML = `<button class="x" id="cardX" aria-label="關閉">✕</button><div class="t">${emojiOf(p)} ${esc(p.name)}</div>` +
-    `<div class="m">${(p.cats || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${esc(meta)}</div>` +
+    `<div class="m">${(p.cats || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.grating ? `<span class="gr">⭐ ${p.grating}<small>(${p.gn || ''})</small></span>` : ''}${p.closed ? '<span class="tag" style="background:#FEE2E2;color:#B91C1C">已歇業</span>' : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${esc(meta)}</div>` +
     (p.dishes && p.dishes.length ? `<div class="dishes">🍴 熱門：${esc(p.dishes.join('、'))}</div>` : '') +
     (p.address ? `<div class="m">${esc(p.address)}</div>` : '') + (p.note ? `<div class="m">📝 ${esc(p.note)}</div>` : '') +
     `<div class="stars"><button data-star="0" class="no${rating(p.id) === 0 ? ' on' : ''}" aria-label="不推薦" title="不推薦（抽籤不會抽到）">🚫</button>${[1, 2, 3].map(k => `<button data-star="${k}" class="${(rating(p.id) || 0) >= k ? 'on' : ''}" aria-label="${k} 星">★</button>`).join('')}<button class="again" data-act="rand">🎲 再抽</button></div>` +
@@ -369,7 +369,7 @@ function listRow(p) {
   const tags = [...new Set((p.tags || []).filter(t => /[一-鿿]/.test(t) && !GENERIC.has(t) && !(p.cats || []).includes(t)))].slice(0, 2);
   const o = isOpenNow(p);
   return `<div class="pl${p.id === SELECTED ? ' sel' : ''}" data-id="${esc(p.id)}"><span class="nm">${emojiOf(p)} ${esc(p.name)}</span><span class="ds">${fmtDist(p.d)}</span>` +
-    `<span class="mt">${rating(p.id) != null ? `<span class="rt">${starStr(rating(p.id))}</span>` : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${[...new Set(p.cats || [])].map(c => `<span class="tag">${esc(c)}</span>`).join('')}${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}` +
+    `<span class="mt">${rating(p.id) != null ? `<span class="rt">${starStr(rating(p.id))}</span>` : ''}${p.grating ? `<span class="gr">⭐${p.grating}</span>` : ''}${p.closed ? '<span class="tag" style="background:#FEE2E2;color:#B91C1C">已歇業</span>' : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${[...new Set(p.cats || [])].map(c => `<span class="tag">${esc(c)}</span>`).join('')}${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}` +
     `${o === true ? '<b style="color:#16A34A">營業中 </b>' : o === false ? '休息中 ' : ''}${agoLabel(p.saved) ? esc(agoLabel(p.saved)) : ''}</span>` +
     (p.dishes && p.dishes.length ? `<span class="nt dishes">🍴 ${esc(p.dishes.slice(0, 3).join('、'))}</span>` : '') +
     (p.note ? `<span class="nt">📝 ${esc(p.note)}</span>` : '') + '</div>';

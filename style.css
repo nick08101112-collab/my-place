@@ -91,3 +91,4 @@ button.pri,.fp-actions button.pri,#menu button.pri{background:var(--g);color:#ff
 .stars button.no{font-size:22px;filter:grayscale(1);opacity:.5}.stars button.no.on{filter:none;opacity:1}
 #syncBox input[type=text]{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:10px}
 .chip.scope{min-width:84px}
+.gr{color:#B45309;font-weight:600;margin-right:6px;font-size:13.5px}.gr small{color:var(--mut);font-weight:400;margin-left:2px}
