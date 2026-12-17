@@ -106,3 +106,16 @@ button.pri,.fp-actions button.pri,#menu button.pri{background:var(--g);color:#ff
 .empty .emp-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
 .emp-btn{border:0;background:var(--g);color:#fff;border-radius:20px;padding:10px 16px;font-weight:600}
 .mk span{margin:4px}
+
+#dchips{display:flex;gap:6px;overflow-x:auto;padding:8px 2px 0;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#dchips::-webkit-scrollbar{display:none}
+#dchips .chip{height:34px;padding:0 13px;font-size:14.5px}
+#dchips .chip.mode{background:#111827;color:#fff;font-weight:600}
+#chips{padding-top:6px;min-height:46px}
+details.adv{border:1px solid var(--line);border-radius:12px;padding:2px 10px}
+details.adv>summary{cursor:pointer;padding:12px 0;font-weight:600;list-style:none;color:#374151}
+details.adv>summary::after{content:"▸";float:right;color:var(--mut)}details.adv[open]>summary::after{content:"▾"}
+.advbox{display:flex;flex-direction:column;gap:10px;padding:0 0 12px}.advbox button,.advbox .filebtn{border-radius:12px;padding:11px 16px;font:inherit;border:1px solid var(--line);background:#fff}
+.advbox hr{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
+#rateBox{border:0;padding:0 0 12px}
+#passRow{display:flex;flex-direction:column;gap:6px}#passRow[hidden]{display:none}

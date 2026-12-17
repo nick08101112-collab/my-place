@@ -28,11 +28,12 @@
   </div>
   <div id="sugg" hidden></div>
   <div id="seg"></div>
+  <div id="dchips"></div>
   <div id="chips"></div>
 </div>
 
 <div id="filterPanel" hidden>
-  <details class="fp" open><summary>距離</summary><div class="seg" id="fDist"></div></details>
+  <details class="fp" open><summary>距離（依步行／開車換算）</summary><div class="seg" id="fMode"></div><div class="seg wrap" id="fDist" style="margin-top:8px"></div></details>
   <details class="fp"><summary>加入時間</summary><div class="seg" id="fAdded"></div><p class="hint">只有「加星號」的地點有加入日期；想去、最愛清單的 Google 匯出沒有日期。</p></details>
   <details class="fp" id="rowList"><summary>清單</summary><div class="seg wrap" id="fList"></div></details>
   <details class="fp" id="rowCountry"><summary>國家／地區</summary><div class="seg wrap" id="fCountry"></div></details>
@@ -53,25 +54,34 @@
   <div class="menu-card">
     <h3>我的地標</h3>
     <p id="menuInfo"></p>
-    <div id="syncBox"><b>自動同步（從電腦上傳的加密資料）</b>
+    <div id="syncBox"><b>資料同步</b>
       <p id="syncInfo" class="hint"></p>
-      <input id="syncPass" type="password" placeholder="同步密碼 xxxx-xxxx-xxxx-xxxx" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-      <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showPass"> 顯示密碼</label>
+      <div id="passRow" hidden>
+        <input id="syncPass" type="password" placeholder="同步密碼 xxxx-xxxx-xxxx-xxxx" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showPass"> 顯示密碼</label>
+      </div>
       <button id="btnSync" class="pri">立即同步</button>
     </div>
-    <div id="rateBox"><b>共用評分（你和太太的手機同一份）</b>
-      <p id="rateInfo" class="hint">在 GitHub 建一個私人倉庫並建立只限那個倉庫的金鑰，貼在下面，評分就會自動同步。</p>
-      <input id="rateRepo" type="text" placeholder="倉庫（帳號/倉庫名）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-      <input id="rateToken" type="password" placeholder="GitHub 金鑰（github_pat_…）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-      <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showTok"> 顯示金鑰</label>
-      <button id="btnRate" class="pri">連線並同步評分</button>
-    </div>
-    <label class="filebtn">匯入 Google Takeout 檔案<input id="fileIn" type="file" multiple accept=".zip,.json,.geojson,.csv,.kml,.kmz"></label>
-    <p class="hint">支援 Takeout 的 zip，或裡面的 Saved Places.json、各清單的 CSV、My Maps 的 KML／KMZ。資料只存在這支手機的瀏覽器裡，不會上傳。</p>
-    <div id="importMsg"></div>
-    <button id="btnDemo">載入示範資料</button>
-    <button id="btnWipe" class="danger">清除所有資料</button>
-    <button id="btnCloseMenu" class="pri">關閉</button>
+    <details class="adv"><summary>共用評分（和家人同一份）</summary>
+      <div id="rateBox">
+        <p id="rateInfo" class="hint">在 GitHub 建一個私人倉庫並建立只限那個倉庫的金鑰，貼在下面，評分就會自動同步。</p>
+        <input id="rateRepo" type="text" placeholder="倉庫（帳號/倉庫名）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <input id="rateToken" type="password" placeholder="GitHub 金鑰（github_pat_…）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showTok"> 顯示金鑰</label>
+        <button id="btnRate" class="pri">連線並同步評分</button>
+      </div>
+    </details>
+    <details class="adv"><summary>進階</summary>
+      <div class="advbox">
+        <button id="btnChangePass">更改同步密碼</button>
+        <label class="filebtn">匯入 Google Takeout 檔案<input id="fileIn" type="file" multiple accept=".zip,.json,.geojson,.csv,.kml,.kmz"></label>
+        <p class="hint">支援 Takeout 的 zip，或裡面的 Saved Places.json、各清單的 CSV、My Maps 的 KML／KMZ。資料只存在這支手機的瀏覽器裡，不會上傳。</p>
+        <div id="importMsg"></div>
+        <hr>
+        <button id="btnWipe" class="danger">清除這支手機上的資料…</button>
+      </div>
+    </details>
+    <button id="btnCloseMenu" class="pri">完成</button>
   </div>
 </div>
 

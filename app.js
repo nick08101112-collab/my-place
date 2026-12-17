@@ -16,8 +16,9 @@ const clip = s => String(s == null ? '' : s).slice(0, MAX_TEXT);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let PLACES = store.get('places:v1', []);
-let UI = Object.assign({ q: '', cat: '全部', subs: [], scope: 'view', added: '', lists: [], countries: [], open: false, minStar: 0 }, store.get('ui:v2', {}));
-if (!['view', 'all', 1000, 2000, 5000].includes(UI.scope)) UI.scope = 'view';
+let UI = Object.assign({ mode: 'walk', tm: 10, tplus: false, q: '', cat: '全部', subs: [], scope: 'view', added: '', lists: [], countries: [], open: false, minStar: 0 }, store.get('ui:v2', {}));
+if (!['view', 'all', 'time'].includes(UI.scope)) UI.scope = 'view';
+if (!['walk', 'drive'].includes(UI.mode)) UI.mode = 'walk';
 /* 評分：0＝不推薦（只用來降權，抽籤不會抽到）、1＝普通（也不抽）、2、3＝喜歡。沒有評分(null)的店仍然會被抽到。
    評分可以經由 GitHub 私人倉庫共用（見下方「共用評分」），以時間較新的為準 */
 let RATE = (() => { const v2 = store.get('rate:v2', null); if (v2) return v2; const old = store.get('rate:v1', {}), o = {}; Object.keys(old).forEach(id => { o[id] = { n: old[id], t: Date.now() }; }); return o; })();
@@ -117,8 +118,17 @@ const ccName = c => { try { return new Intl.DisplayNames(['zh-TW'], { type: 'reg
 const hasHours = () => PLACES.some(p => p.hours && p.hours.periods);
 const monthsAgo = d => { if (!d) return null; const [y, m] = d.split('-').map(Number), n = new Date(); return (n.getFullYear() - y) * 12 + (n.getMonth() + 1 - m) - (n.getDate() < (+d.slice(8, 10) || 1) && d.length > 7 ? 1 : 0); };
 const agoLabel = d => { const m = monthsAgo(d); return m == null ? '' : m <= 0 ? '本月加入' : m < 12 ? `${m} 個月前加入` : `${Math.floor(m / 12)} 年前加入`; };
-const SCOPES = ['view', 1000, 2000, 5000, 'all'];
-const scopeLabel = v => v === 'view' ? '此區域' : v === 'all' ? '全部' : fmtDist(v) + ' 內';
+/* 依交通方式把「幾分鐘」換算成直線距離（大概就好）：步行約 70 m／分（含繞路）、開車市區約 450 m／分 */
+const MODES = { walk: { icon: '🚶', name: '步行', mpm: 70, times: [[5], [10], [15], [20], [20, 1]] }, drive: { icon: '🚗', name: '開車', mpm: 450, times: [[10], [15], [20], [25], [30], [30, 1]] } };
+const timeLimit = () => UI.tm * MODES[UI.mode].mpm;
+const tLabel = (m, plus) => plus ? `${m}分以上` : `${m}分內`;
+const scopeLabel = v => v === 'view' ? '此區域' : v === 'all' ? '全部' : `${MODES[UI.mode].icon}${UI.tplus ? UI.tm + ' 分鐘以上' : UI.tm + ' 分鐘內'}`;
+function setMode(m) {                                  // 換交通方式：盡量保留「差不多的距離」→ 選最接近的時間
+  const meters = timeLimit(); UI.mode = m;
+  const ts = MODES[m].times.filter(t => !t[1]).map(t => t[0]);
+  UI.tm = ts.reduce((a, b) => Math.abs(b * MODES[m].mpm - meters) < Math.abs(a * MODES[m].mpm - meters) ? b : a);
+  if (UI.tplus) UI.tm = MODES[m].times[MODES[m].times.length - 1][0];
+}
 const ADDED = { '1m': 1, '3m': 3, '6m': 6, '1y': 12 };
 
 /* ---------- 搜尋與篩選 ---------- */
@@ -152,7 +162,7 @@ function visible(noView) {
   if (UI.subs.length) out = out.filter(subMatch);
   if (UI.minStar) out = out.filter(p => (rating(p.id) || 0) >= UI.minStar);
   if (!noView && UI.scope === 'view' && window.map) { const b = map.getBounds(); out = out.filter(p => b.contains([p.lat, p.lng])); }
-  else if (typeof UI.scope === 'number') out = out.filter(p => p.d != null && p.d <= UI.scope);
+  else if (UI.scope === 'time') { const lim = timeLimit(); out = out.filter(p => p.d != null && (UI.tplus ? p.d > lim : p.d <= lim)); }
   if (UI.added) out = out.filter(p => { const m = monthsAgo(p.saved); return m != null && m <= ADDED[UI.added]; });
   if (UI.countries && UI.countries.length) out = out.filter(p => UI.countries.includes(p.cc));
   if (UI.lists.length) out = out.filter(p => (p.lists || []).some(l => UI.lists.includes(l)));
@@ -362,10 +372,27 @@ function renderSeg() {
   const n = c => c === '全部' ? PLACES.length : PLACES.filter(p => catOf(p) === c).length;
   $('seg').innerHTML = TOP_CATS.map(c => `<button data-cat="${c}" class="${UI.cat === c ? 'on' : ''}">${c} <small>${n(c)}</small></button>`).join('');
 }
+function renderDist() {
+  const m = MODES[UI.mode], on = (sc, t, pl) => UI.scope === sc && (sc !== 'time' || (UI.tm === t && !!UI.tplus === !!pl));
+  $('dchips').innerHTML = `<button class="chip mode" data-d="mode">${m.icon} ${m.name} ⇄</button>` +
+    `<button class="chip${on('view') ? ' on' : ''}" data-d="view">此區域</button>` +
+    m.times.map(([t, pl]) => `<button class="chip${on('time', t, pl) ? ' on' : ''}" data-d="t${t}${pl ? '+' : ''}">${tLabel(t, pl)}</button>`).join('') +
+    `<button class="chip${on('all') ? ' on' : ''}" data-d="all">全部</button>`;
+}
+let rangeCircle = null;
+function renderRange() {
+  if (rangeCircle) { map.removeLayer(rangeCircle); rangeCircle = null; }
+  if (UI.scope === 'time' && !UI.tplus && ME) rangeCircle = L.circle([ME.lat, ME.lng], { radius: timeLimit(), weight: 1.5, color: '#0F7B6C', dashArray: '6 6', fillOpacity: .04, interactive: false }).addTo(map);
+}
+function setDist(v) {
+  if (v === 'mode') { setMode(UI.mode === 'walk' ? 'drive' : 'walk'); if (UI.scope !== 'time') UI.scope = 'time'; toast(`${MODES[UI.mode].icon} ${MODES[UI.mode].name}：${UI.tplus ? UI.tm + ' 分鐘以上' : UI.tm + ' 分鐘內'}（約 ${fmtDist(timeLimit())}）`); }
+  else if (v === 'view' || v === 'all') UI.scope = v;
+  else { UI.scope = 'time'; UI.tplus = v.endsWith('+'); UI.tm = parseInt(v.slice(1), 10); if (!ME) toast('還沒有你的位置，會以地圖中心計算距離'); }
+}
 function renderChips() {
+  renderDist(); renderRange();
   const gs = groupsFor(UI.cat);
   $('chips').innerHTML =
-    `<button class="chip scope on" data-k="scope">${scopeLabel(UI.scope)}</button>` +
     (activeFilters() ? `<button class="chip clr" data-k="clear">✕ 清除</button>` : '') +
     gs.map(([t, , n]) => `<button class="chip${UI.subs.includes(t) ? ' on' : ''}" data-sub="${esc(t)}">${esc(t)}<small>${n}</small></button>`).join('');
   $('btnStar').classList.toggle('on', !!UI.minStar);
@@ -375,7 +402,9 @@ function renderChips() {
 function renderPanel() {
   const seg = (id, opts, cur, multi) => { $(id).innerHTML = opts.map(([v, label, dis]) => `<button data-v="${esc(v)}" class="${(multi ? cur.includes(v) : cur === v) ? 'on' : ''}"${dis ? ' disabled' : ''}>${esc(label)}</button>`).join(''); };
   const cnt = f => PLACES.filter(f).length;
-  seg('fDist', SCOPES.map(v => [String(v), scopeLabel(v)]), String(UI.scope), false);
+  const mm = MODES[UI.mode];
+  seg('fDist', [['view', '此區域']].concat(mm.times.map(([t, pl]) => [`t${t}${pl ? '+' : ''}`, mm.icon + ' ' + tLabel(t, pl)])).concat([['all', '全部']]), UI.scope === 'time' ? `t${UI.tm}${UI.tplus ? '+' : ''}` : UI.scope, false);
+  seg('fMode', [['walk', '🚶 步行'], ['drive', '🚗 開車']], UI.mode, false);
   seg('fAdded', [['', '不限'], ['1m', '最近 1 個月'], ['3m', '3 個月'], ['6m', '半年'], ['1y', '1 年']], UI.added, false);
   const lists = [...new Set(PLACES.flatMap(p => p.lists || []))];
   $('rowList').style.display = lists.length > 1 ? '' : 'none';
@@ -499,18 +528,18 @@ $('seg').addEventListener('click', e => {      // 點大類（不管是不是同
   UI.cat = b.dataset.cat; UI.subs = [];
   render(); $('chips').scrollLeft = 0;
 });
+$('dchips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; setDist(b.dataset.d); render(); const l = UI.scope === 'time' ? visible(true) : []; if (l.length && ME && !UI.tplus) { const z = timeLimit(); map.fitBounds(L.latLng(ME.lat, ME.lng).toBounds(z * 2), { paddingTopLeft: [10, $('top').offsetHeight + 10], paddingBottomRight: [10, sheetH + 10], animate: true }); } });
 $('chips').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const tog = (arr, v) => arr.includes(v) ? arr.filter(c => c !== v) : arr.concat(v);
   if (b.dataset.k === 'clear') clearFilters();
-  else if (b.dataset.k === 'scope') UI.scope = SCOPES[(SCOPES.indexOf(UI.scope) + 1) % SCOPES.length];   // 此區域 → 1 km → 2 km → 5 km → 全部 → 回到此區域
   else if (b.dataset.sub) UI.subs = tog(UI.subs, b.dataset.sub);
   render();
 });
 $('filterPanel').addEventListener('click', e => {
   const b = e.target.closest('button[data-v]'); if (!b) return;
   const id = b.parentElement.id, v = b.dataset.v, tog = (arr) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat(v);
-  if (id === 'fDist') UI.scope = isNaN(+v) ? v : +v; else if (id === 'fAdded') UI.added = v; else if (id === 'fList') UI.lists = tog(UI.lists);
+  if (id === 'fMode') { setMode(v); if (UI.scope === 'time') { /* 保持時間篩選 */ } } else if (id === 'fDist') setDist(v); else if (id === 'fAdded') UI.added = v; else if (id === 'fList') UI.lists = tog(UI.lists);
   else if (id === 'fCountry') UI.countries = tog(UI.countries || []); else if (id === 'fOpen') UI.open = v === '1';
   renderPanel(); render();
 });
@@ -528,7 +557,7 @@ $('card').addEventListener('click', e => {
 $('map').addEventListener('pointerdown', () => { AUTOCENTER = false; });
 map.on('click', () => { if (!$('card').hidden) closeCard(); if (document.activeElement === $('q')) $('q').blur(); hideSugg(); });   // 你一碰地圖就不再自動置中
 let mvT = null;
-map.on('moveend', () => { if (UI.scope === 'view') { clearTimeout(mvT); mvT = setTimeout(render, 250); } });
+map.on('moveend', () => { if (UI.scope === 'view' || (UI.scope === 'time' && !ME)) { clearTimeout(mvT); mvT = setTimeout(render, 250); } });
 
 /* ---------- 匯入 Google Takeout ---------- */
 function parseCSV(text) {
@@ -665,20 +694,6 @@ $('fileIn').addEventListener('change', async e => {
   if (PLACES.length && !ME) fitAll(PLACES);
 });
 $('btnWipe').onclick = () => { if (confirm('清除手機上的所有地點資料？（Google 地圖裡的不受影響；同步的資料下次開啟會再下載）')) { PLACES = []; store.set('places:v1', []); store.set('sync:hash', ''); SELECTED = null; render(); $('importMsg').textContent = ''; } };
-$('btnDemo').onclick = () => {
-  const d = (n, lat, lng, note, list, extra) => Object.assign({ name: n, lat, lng, note, address: '', url: '', lists: [list] }, extra || {});
-  const open = (h1, h2) => ({ hours: { periods: [0, 1, 2, 3, 4, 5, 6].map(day => ({ open: { day, hour: h1, minute: 0 }, close: { day, hour: h2, minute: 0 } })) } });
-  merge([
-    d('Trattoria 巷口', 25.0337, 121.5436, '手工寬麵、提拉米蘇', '想去', open(11, 22)), d('Pizzeria Luna 披薩', 25.0412, 121.5498, '窯烤瑪格麗特', '想去', open(17, 23)),
-    d('Osteria 小巷義式料理', 25.0268, 121.5434, '燉飯不錯', '旅遊推薦', open(12, 21)), d('一蘭風拉麵 信義店', 25.0398, 121.5641, '', '想去', open(10, 22)),
-    d('轉角咖啡 Corner Coffee', 25.0352, 121.5448, '手沖、有插座', '旅遊推薦', open(8, 18)), d('Gelato Lab 義式冰淇淋', 25.0301, 121.5502, '開心果口味', '想去', open(12, 22)),
-    d('夜光酒吧 Night Bar', 25.0422, 121.5457, '調酒', '想去', open(19, 24)), d('台北 101 觀景台', 25.0339, 121.5645, '日落前上去', '旅遊推薦'),
-    d('龍山寺', 25.0368, 121.4999, '', '想去'), d('誠品書店 信義店', 25.0397, 121.5659, '', '想去'), d('永康街牛肉麵', 25.0331, 121.5299, '紅燒半筋半肉', '想去', open(11, 21)),
-    d('微風南山 購物商場', 25.0345, 121.5672, '', '想去'), d('清晨早午餐 Brunch House', 25.0426, 121.5385, '歐姆蛋', '旅遊推薦', open(7, 15)), d('河岸民宿 Riverside Inn', 25.0508, 121.5206, '', '旅遊推薦')
-  ]);
-  render(); fitAll(PLACES); $('menu').hidden = true;
-};
-
 /* ---------- 自動同步：電腦把 Takeout 加密後放在網站的 data/places.bin；這裡下載、用密碼在手機上解密 ---------- */
 const enc = new TextEncoder();
 async function decryptPlaces(buf, pass) {
@@ -701,13 +716,13 @@ async function trySync(manual) {
     const raw = $('syncPass').value || store.get('sync:pass', '');
     // 貼上時常夾帶看不見的字元（零寬空白、方向符號）或把「-」變成「–」「—」，只留英數字與減號
     const pass = raw.normalize('NFKC').toLowerCase().replace(/[‐-―−﹣－]/g, '-').replace(/[^a-z0-9-]/g, '');
-    if (!pass) { info.textContent = '請輸入同步密碼（第一次需要，之後這支手機會記住）。'; $('menu').hidden = false; return; }
+    if (!pass) { info.textContent = '請輸入同步密碼（第一次需要，之後這支手機會記住）。'; passRow(true); $('menu').hidden = false; return; }
     info.textContent = '解密中…';
     let data;
     try { data = await decryptPlaces(buf, pass); }
-    catch (e) { store.set('sync:pass', ''); info.textContent = `密碼不對（你輸入了 ${pass.length} 個字元；正確的是 19 個，含 3 個減號）。請再輸入一次，或按下面的眼睛看清楚。`; $('menu').hidden = false; return; }
+    catch (e) { store.set('sync:pass', ''); passRow(true); info.textContent = `密碼不對（你輸入了 ${pass.length} 個字元；正確的是 19 個，含 3 個減號）。請再輸入一次，或按下面的眼睛看清楚。`; $('menu').hidden = false; return; }
     PLACES = PLACES.filter(p => p.local); merge(data.places || [], false);
-    store.set('sync:hash', h); store.set('sync:pass', pass); $('syncPass').value = '';
+    store.set('sync:hash', h); store.set('sync:pass', pass); $('syncPass').value = ''; passRow(false);
     info.textContent = `已同步 ${data.places.length} 個地點。`;
     render(); if (!ME && PLACES.length) fitAll(PLACES);
   } catch (e) { info.textContent = '同步失敗（可能沒有網路）：' + e.message; }
@@ -716,6 +731,9 @@ $('btnSync').onclick = () => trySync(true);
 $('rateRepo').value = GH.repo(); $('rateToken').value = GH.token();
 $('btnRate').onclick = () => { store.set('rate:repo', $('rateRepo').value.trim() || GH.repo()); store.set('rate:token', $('rateToken').value.trim()); RATE_DIRTY = true; syncRatings(true); };
 $('showTok').onchange = e => { $('rateToken').type = e.target.checked ? 'text' : 'password'; };
+const passRow = on => { $('passRow').hidden = !on; };
+passRow(!store.get('sync:pass', ''));
+$('btnChangePass').onclick = () => { passRow(true); $('syncPass').focus(); };
 $('showPass').onchange = e => { $('syncPass').type = e.target.checked ? 'text' : 'password'; };
 
 /* ---------- 啟動 ---------- */
