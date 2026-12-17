@@ -92,3 +92,17 @@ button.pri,.fp-actions button.pri,#menu button.pri{background:var(--g);color:#ff
 #syncBox input[type=text]{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:10px}
 .chip.scope{min-width:84px}
 .gr{color:#B45309;font-weight:600;margin-right:6px;font-size:13.5px}.gr small{color:var(--mut);font-weight:400;margin-left:2px}
+
+/* 搜尋建議 */
+#sugg{margin-top:6px;background:#fff;border-radius:16px;box-shadow:0 4px 18px rgba(0,0,0,.28);max-height:46vh;overflow:auto;padding:6px}
+#sugg[hidden]{display:none}
+.sg-h{color:var(--mut);font-size:12.5px;padding:4px 8px}
+.sg-c{display:flex;flex-wrap:wrap;gap:8px;padding:4px 4px 6px}
+.sg-chip{border:0;background:var(--g2);color:#0B5C51;border-radius:18px;height:36px;padding:0 13px;font-size:15px}.sg-chip small{opacity:.6;margin-left:4px}
+.sg-r{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;background:none;text-align:left;padding:11px 10px;min-height:44px;font-size:16px;border-radius:10px}.sg-r:active{background:var(--g2)}.sg-r small{color:var(--mut)}
+#btnOpen{font-size:21px!important}#btnOpen.on{background:var(--g)!important;color:#fff!important}
+#fab button:active{transform:scale(.93)}
+.chip.clr{background:#FEE2E2;color:#B91C1C}
+.empty .emp-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.emp-btn{border:0;background:var(--g);color:#fff;border-radius:20px;padding:10px 16px;font-weight:600}
+.mk span{margin:4px}
