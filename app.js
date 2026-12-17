@@ -16,7 +16,10 @@ const clip = s => String(s == null ? '' : s).slice(0, MAX_TEXT);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let PLACES = store.get('places:v1', []);
-let UI = Object.assign({ q: '', cat: '全部', subs: [], dist: 0, added: '', lists: [], countries: [], open: false, inView: false }, store.get('ui:v2', {}));
+let UI = Object.assign({ q: '', cat: '全部', subs: [], dist: 0, added: '', lists: [], countries: [], open: false, inView: false, minStar: 0 }, store.get('ui:v2', {}));
+let RATE = store.get('rate:v1', {});          // 我的評分 {地點id: 1~3}，存在這支手機上
+const stars = id => RATE[id] || 0;
+const starStr = n => '★'.repeat(n) + '☆'.repeat(3 - n);
 let ME = null;                       // {lat,lng,acc}
 let SELECTED = null;
 let FUSE = null, AUTOCENTER = false;   // 剛拿到定位的幾秒內，版面還在變，所以會重新置中幾次；你一碰地圖就停止
@@ -58,17 +61,29 @@ function deriveCats(p) {          // AI 判斷的優先，沒有才用關鍵字
 }
 const kindOf = p => (p.cats || []).find(c => KINDS.includes(c)) || '其他';
 const emojiOf = p => { const c = (p.cats || []).find(x => EMO_CUISINE[x]); return kindOf(p) === '餐廳' && c ? EMO_CUISINE[c] : EMO_KIND[kindOf(p)]; };
-const subHit = (p, t) => (p.tags || []).includes(t) || (p.cats || []).includes(t);
-/* 該大類裡最常見的小項：從 AI 關鍵字與菜系統計（例：餐飲 → 日式、咖啡、拉麵、豆花…），每個至少 3 家 */
-function subOptions(cat) {
-  const cnt = new Map();
-  PLACES.filter(p => cat === '全部' || catOf(p) === cat).forEach(p => {
-    const set = new Set((p.cats || []).filter(c => CUISINES.includes(c) || ['咖啡', '酒吧', '甜點', '住宿', '購物'].includes(c)));
-    (p.tags || []).forEach(t => { if (/[一-鿿]/.test(t) && t.length >= 2 && t.length <= 5 && !GENERIC.has(t)) set.add(t); });
-    set.forEach(t => cnt.set(t, (cnt.get(t) || 0) + 1));
-  });
-  return [...cnt].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).slice(0, 18);
+/* 小項（一鍵篩選）：把同類合併，避免一長串。餐飲用固定的幾組；景點用最常見的關鍵字 */
+const hasC = (p, ...cs) => cs.some(c => (p.cats || []).includes(c));
+const FOOD_GROUPS = [
+  ['日式', p => hasC(p, '日式')], ['台式', p => hasC(p, '台式')], ['中式', p => hasC(p, '中式')], ['西餐', p => hasC(p, '義式', '法式', '西式', '美式', '墨西哥', '中東')],
+  ['亞洲', p => hasC(p, '韓式', '泰式', '越南', '東南亞', '印度')], ['火鍋燒肉', p => hasC(p, '火鍋', '燒肉烤肉')], ['咖啡', p => kindOf(p) === '咖啡'],
+  ['甜點', p => kindOf(p) === '甜點'], ['酒吧', p => kindOf(p) === '酒吧'], ['早午餐', p => hasC(p, '早午餐')], ['素食', p => hasC(p, '素食')], ['海鮮', p => hasC(p, '海鮮')]
+];
+const OTHER_GROUPS = [['住宿', p => kindOf(p) === '住宿'], ['購物', p => kindOf(p) === '購物']];
+let GROUP_CACHE = {};
+function groupsFor(cat) {          // 回傳 [[標籤, 判斷函式, 數量]…]，數量由多到少，每個至少 3 家，最多 9 個
+  const key = cat + '|' + PLACES.length; if (GROUP_CACHE[key]) return GROUP_CACHE[key];
+  const pool = PLACES.filter(p => cat === '全部' || catOf(p) === cat);
+  let defs = cat === '餐飲' ? FOOD_GROUPS : cat === '其他' ? OTHER_GROUPS : cat === '全部' ? FOOD_GROUPS.concat(OTHER_GROUPS) : [];
+  if (cat === '景點' || (cat === '其他' && true)) {
+    const cnt = new Map();
+    pool.forEach(p => (p.tags || []).forEach(t => { if (/[一-鿿]/.test(t) && t.length >= 2 && t.length <= 4 && !GENERIC.has(t)) cnt.set(t, (cnt.get(t) || 0) + 1); }));
+    const extra = [...cnt].filter(([, n]) => n >= 5).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([t]) => [t, p => (p.tags || []).includes(t)]);
+    defs = defs.concat(extra);
+  }
+  const out = defs.map(([l, f]) => [l, f, pool.filter(f).length]).filter(g => g[2] >= 3).sort((a, b) => b[2] - a[2]).slice(0, 9);
+  GROUP_CACHE = { [key]: out }; return out;
 }
+const subMatch = p => { const gs = groupsFor(UI.cat); return UI.subs.some(l => { const g = gs.find(x => x[0] === l); return g && g[1](p); }); };
 
 /* ---------- 距離／營業時間／加入時間 ---------- */
 function dist(a, b) {
@@ -126,7 +141,8 @@ function visible() {
   const ids = UI.q ? searchIds(UI.q) : null;
   if (ids) out = out.filter(p => ids.has(p.id));
   if (UI.cat !== '全部') out = out.filter(p => catOf(p) === UI.cat);
-  if (UI.subs.length) out = out.filter(p => UI.subs.some(t => subHit(p, t)));
+  if (UI.subs.length) out = out.filter(subMatch);
+  if (UI.minStar) out = out.filter(p => stars(p.id) >= UI.minStar);
   if (UI.inView && window.map) { const b = map.getBounds(); out = out.filter(p => b.contains([p.lat, p.lng])); }
   if (UI.dist) out = out.filter(p => p.d != null && p.d <= UI.dist);
   if (UI.added) out = out.filter(p => { const m = monthsAgo(p.saved); return m != null && m <= ADDED[UI.added]; });
@@ -223,6 +239,22 @@ function drawMarkers(list) {
   });
   cluster.addLayers(arr);
 }
+function setRate(id, n) {
+  if (stars(id) === n) delete RATE[id]; else RATE[id] = n;         // 再點一次同樣的星星＝取消
+  store.set('rate:v1', RATE);
+  const p = PLACES.find(x => x.id === id); if (p && $('card') && !$('card').hidden) showCard(Object.assign({}, p, { d: ME ? dist(ME, p) : null }));
+  render();
+}
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3200); }
+/* 在目前的篩選結果裡隨機挑一間；只挑自己評過 2 星以上的（0、1 星或沒評分的不抽） */
+let LAST_PICK = null;
+function randomPick() {
+  const pool = visible().filter(p => stars(p.id) >= 2);
+  if (!pool.length) { toast('目前篩選條件下沒有 2 星以上的地點。先在地點卡片上替喜歡的店打星（★★ 或 ★★★）。'); return; }
+  const pick = pool.length > 1 ? pool.filter(p => p.id !== LAST_PICK) : pool;
+  const p = pick[Math.floor(Math.random() * pick.length)];
+  LAST_PICK = p.id; select(p); toast(`🎲 從 ${pool.length} 間 2 星以上的店裡抽到：${p.name}`);
+}
 function showCard(p) {
   const g = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, a = `https://maps.apple.com/?daddr=${p.lat},${p.lng}&dirflg=d`;
   const meta = [fmtDist(p.d), p.cc ? ccName(p.cc) : '', (p.lists || []).join('、'), agoLabel(p.saved)].filter(Boolean).join(' · ');
@@ -230,6 +262,7 @@ function showCard(p) {
     `<div class="m">${(p.cats || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${esc(meta)}</div>` +
     (p.dishes && p.dishes.length ? `<div class="dishes">🍴 熱門：${esc(p.dishes.join('、'))}</div>` : '') +
     (p.address ? `<div class="m">${esc(p.address)}</div>` : '') + (p.note ? `<div class="m">📝 ${esc(p.note)}</div>` : '') +
+    `<div class="stars"><span>我的評分</span>${[1, 2, 3].map(k => `<button data-star="${k}" class="${stars(p.id) >= k ? 'on' : ''}" aria-label="${k} 星">★</button>`).join('')}<button class="again" data-act="rand">🎲 再抽</button></div>` +
     `<div class="card-actions"><a class="go" href="${g}" target="_blank" rel="noopener">導航</a><a href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${safeUrl(p.url) ? `<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}</div>`;
   $('card').hidden = false;
 }
@@ -256,13 +289,15 @@ function renderSeg() {
   $('seg').innerHTML = TOP_CATS.map(c => `<button data-cat="${c}" class="${UI.cat === c ? 'on' : ''}">${c} <small>${n(c)}</small></button>`).join('');
 }
 function renderChips() {
-  const subs = subOptions(UI.cat);
+  const gs = groupsFor(UI.cat);
   $('chips').innerHTML =
+    `<button class="chip rand" data-k="rand">🎲 抽一間</button>` +
+    `<button class="chip${UI.minStar ? ' on' : ''}" data-k="star">★ 2 星以上</button>` +
     `<button class="chip${UI.inView ? ' on' : ''}" data-k="view">此區域</button>` +
     (hasHours() ? `<button class="chip${UI.open ? ' on' : ''}" data-k="open">營業中</button>` : '') +
     `<button class="chip${UI.dist ? ' on' : ''}" data-k="d1">${UI.dist ? fmtDist(UI.dist) + ' 內' : '距離'}</button>` +
-    subs.map(([t, n]) => `<button class="chip${UI.subs.includes(t) ? ' on' : ''}" data-sub="${esc(t)}">${esc(t)}<small>${n}</small></button>`).join('');
-  const n = (UI.dist ? 1 : 0) + UI.lists.length + (UI.countries || []).length + (UI.open ? 1 : 0) + (UI.inView ? 1 : 0) + (UI.added ? 1 : 0) + UI.subs.length + (UI.cat !== '全部' ? 1 : 0);
+    gs.map(([t, , n]) => `<button class="chip${UI.subs.includes(t) ? ' on' : ''}" data-sub="${esc(t)}">${esc(t)}<small>${n}</small></button>`).join('');
+  const n = (UI.dist ? 1 : 0) + UI.lists.length + (UI.countries || []).length + (UI.open ? 1 : 0) + (UI.inView ? 1 : 0) + (UI.added ? 1 : 0) + UI.subs.length + (UI.minStar ? 1 : 0) + (UI.cat !== '全部' ? 1 : 0);
   $('fcount').textContent = n || '';
 }
 function renderPanel() {
@@ -282,7 +317,7 @@ function listRow(p) {
   const tags = [...new Set((p.tags || []).filter(t => /[一-鿿]/.test(t) && !GENERIC.has(t) && !(p.cats || []).includes(t)))].slice(0, 2);
   const o = isOpenNow(p);
   return `<div class="pl${p.id === SELECTED ? ' sel' : ''}" data-id="${esc(p.id)}"><span class="nm">${emojiOf(p)} ${esc(p.name)}</span><span class="ds">${fmtDist(p.d)}</span>` +
-    `<span class="mt">${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${[...new Set(p.cats || [])].map(c => `<span class="tag">${esc(c)}</span>`).join('')}${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}` +
+    `<span class="mt">${stars(p.id) ? `<span class="rt">${starStr(stars(p.id))}</span>` : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${[...new Set(p.cats || [])].map(c => `<span class="tag">${esc(c)}</span>`).join('')}${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}` +
     `${o === true ? '<b style="color:#16A34A">營業中 </b>' : o === false ? '休息中 ' : ''}${agoLabel(p.saved) ? esc(agoLabel(p.saved)) : ''}</span>` +
     (p.dishes && p.dishes.length ? `<span class="nt dishes">🍴 ${esc(p.dishes.slice(0, 3).join('、'))}</span>` : '') +
     (p.note ? `<span class="nt">📝 ${esc(p.note)}</span>` : '') + '</div>';
@@ -325,15 +360,21 @@ $('q').value = UI.q;
 $('q').addEventListener('input', e => { UI.q = e.target.value.trim(); renderSoon(); });
 $('btnFilter').onclick = () => { renderPanel(); $('filterPanel').hidden = !$('filterPanel').hidden; };
 $('btnDone').onclick = () => { $('filterPanel').hidden = true; };
-$('btnClear').onclick = () => { UI = Object.assign(UI, { cat: '全部', subs: [], dist: 0, added: '', lists: [], countries: [], open: false, inView: false }); renderPanel(); render(); };
+$('btnClear').onclick = () => { UI = Object.assign(UI, { cat: '全部', subs: [], dist: 0, added: '', lists: [], countries: [], open: false, inView: false, minStar: 0 }); renderPanel(); render(); };
 $('btnMenu').onclick = () => { $('menu').hidden = false; };
 $('btnCloseMenu').onclick = () => { $('menu').hidden = true; };
-$('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; UI.cat = b.dataset.cat; UI.subs = []; render(); });
+$('seg').addEventListener('click', e => {      // 點大類（不管是不是同一個）：下面的小項與快速篩選全部重設
+  const b = e.target.closest('button'); if (!b) return;
+  UI.cat = b.dataset.cat; UI.subs = []; UI.inView = false; UI.dist = 0; UI.open = false; UI.minStar = 0;
+  render(); $('chips').scrollLeft = 0;
+});
 $('chips').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const tog = (arr, v) => arr.includes(v) ? arr.filter(c => c !== v) : arr.concat(v);
   if (b.dataset.k === 'open') UI.open = !UI.open;
   else if (b.dataset.k === 'view') UI.inView = !UI.inView;
+  else if (b.dataset.k === 'star') UI.minStar = UI.minStar ? 0 : 2;
+  else if (b.dataset.k === 'rand') { randomPick(); return; }
   else if (b.dataset.k === 'd1') UI.dist = DIST_STEPS[(DIST_STEPS.indexOf(UI.dist) + 1) % DIST_STEPS.length];   // 點一下 1 km → 再點 2 km → 5 km → 再點取消
   else if (b.dataset.sub) UI.subs = tog(UI.subs, b.dataset.sub);
   render();
@@ -346,7 +387,11 @@ $('filterPanel').addEventListener('click', e => {
   renderPanel(); render();
 });
 $('list').addEventListener('click', e => { const el = e.target.closest('.pl'); if (!el) return; const p = visible().find(x => x.id === el.dataset.id); if (p) select(p); });
-$('card').addEventListener('click', e => { if (e.target.closest('#cardX')) closeCard(); });
+$('card').addEventListener('click', e => {
+  if (e.target.closest('#cardX')) return closeCard();
+  const st = e.target.closest('[data-star]'); if (st && SELECTED) return setRate(SELECTED, +st.dataset.star);
+  if (e.target.closest('[data-act="rand"]')) randomPick();
+});
 $('map').addEventListener('pointerdown', () => { AUTOCENTER = false; });   // 你一碰地圖就不再自動置中
 let mvT = null;
 map.on('moveend', () => { if (UI.inView) { clearTimeout(mvT); mvT = setTimeout(render, 250); } });
