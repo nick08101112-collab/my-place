@@ -16,14 +16,16 @@ const clip = s => String(s == null ? '' : s).slice(0, MAX_TEXT);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let PLACES = store.get('places:v1', []);
-let UI = Object.assign({ q: '', dist: 0, kinds: [], cuisines: [], lists: [], countries: [], open: false, inView: false }, store.get('ui:v1', {}));
-let FUSE = null, AUTOCENTER = false;   // 剛拿到定位的幾秒內，版面（搜尋列高度、面板高度）還在變，所以會重新置中幾次；你一拖地圖就停止
+let UI = Object.assign({ q: '', cat: '全部', subs: [], dist: 0, added: '', lists: [], countries: [], open: false, inView: false }, store.get('ui:v2', {}));
 let ME = null;                       // {lat,lng,acc}
 let SELECTED = null;
+let FUSE = null, AUTOCENTER = false;   // 剛拿到定位的幾秒內，版面還在變，所以會重新置中幾次；你一碰地圖就停止
 
-/* ---------- 類別：「類型」（餐廳、咖啡…）與「菜系」（日式、義式…）。電腦同步時由 AI 依店名判斷；手動匯入的用關鍵字猜 ---------- */
+/* ---------- 分類：大類（餐飲／景點／其他）→ 類型（餐廳、咖啡…）→ 一鍵篩選的小項（日式、拉麵、豆花…） ---------- */
 const KINDS = ['餐廳', '咖啡', '酒吧', '甜點', '景點', '住宿', '購物', '其他'];
 const CUISINES = ['日式', '義式', '中式', '台式', '韓式', '泰式', '越南', '東南亞', '印度', '法式', '西式', '美式', '墨西哥', '中東', '素食', '海鮮', '燒肉烤肉', '火鍋', '早午餐'];
+const TOP_CATS = ['全部', '餐飲', '景點', '其他'];
+const catOf = p => { const k = kindOf(p); return ['餐廳', '咖啡', '酒吧', '甜點'].includes(k) ? '餐飲' : k === '景點' ? '景點' : '其他'; };
 const KW = [
   ['日式', /壽司|寿司|拉麵|拉面|ramen|sushi|居酒屋|izakaya|日式|丼|和食|天婦羅|udon|烏龍|japanese|串燒|日本料理|鰻|うなぎ|とんかつ|燒鳥|焼鳥|蕎麥|天ぷら|刺身|定食/i],
   ['義式', /義大利|義式|pasta|pizza|trattoria|ristorante|osteria|italian|披薩|意麵|燉飯|risotto|gelato/i],
@@ -40,6 +42,9 @@ const KIND_KW = [
 ];
 const STOP = ['餐廳', '餐厅', 'restaurant', '好吃', '美食', '推薦', '附近', '店'];
 const COLOR = { 餐廳: '#EA580C', 咖啡: '#92400E', 酒吧: '#7C3AED', 甜點: '#DB2777', 景點: '#16A34A', 住宿: '#2563EB', 購物: '#0D9488', 其他: '#6B7280' };
+const EMO_CUISINE = { 日式: '🍣', 義式: '🍝', 中式: '🥟', 台式: '🍜', 韓式: '🥘', 泰式: '🌶️', 越南: '🍜', 東南亞: '🍛', 印度: '🍛', 法式: '🥐', 西式: '🍽️', 美式: '🍔', 墨西哥: '🌮', 中東: '🥙', 素食: '🥗', 海鮮: '🦐', 燒肉烤肉: '🥩', 火鍋: '🍲', 早午餐: '🍳' };
+const EMO_KIND = { 餐廳: '🍽️', 咖啡: '☕', 酒吧: '🍸', 甜點: '🍰', 景點: '🏞️', 住宿: '🛏️', 購物: '🛍️', 其他: '📌' };
+const GENERIC = new Set(['餐廳', '美食', '料理', '餐飲', '景點', '旅遊', '觀光', '商店', '店家', '其他']);
 function guessCats(p) {
   const t = [p.name, p.note, p.address, (p.tags || []).join(' ')].join(' ');
   const cuisine = KW.filter(([, rx]) => rx.test(t)).map(x => x[0]);
@@ -52,19 +57,31 @@ function deriveCats(p) {          // AI 判斷的優先，沒有才用關鍵字
   return guessCats(p);
 }
 const kindOf = p => (p.cats || []).find(c => KINDS.includes(c)) || '其他';
+const emojiOf = p => { const c = (p.cats || []).find(x => EMO_CUISINE[x]); return kindOf(p) === '餐廳' && c ? EMO_CUISINE[c] : EMO_KIND[kindOf(p)]; };
+const subHit = (p, t) => (p.tags || []).includes(t) || (p.cats || []).includes(t);
+/* 該大類裡最常見的小項：從 AI 關鍵字與菜系統計（例：餐飲 → 日式、咖啡、拉麵、豆花…），每個至少 3 家 */
+function subOptions(cat) {
+  const cnt = new Map();
+  PLACES.filter(p => cat === '全部' || catOf(p) === cat).forEach(p => {
+    const set = new Set((p.cats || []).filter(c => CUISINES.includes(c) || ['咖啡', '酒吧', '甜點', '住宿', '購物'].includes(c)));
+    (p.tags || []).forEach(t => { if (/[一-鿿]/.test(t) && t.length >= 2 && t.length <= 5 && !GENERIC.has(t)) set.add(t); });
+    set.forEach(t => cnt.set(t, (cnt.get(t) || 0) + 1));
+  });
+  return [...cnt].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).slice(0, 18);
+}
 
-/* ---------- 距離／營業時間 ---------- */
+/* ---------- 距離／營業時間／加入時間 ---------- */
 function dist(a, b) {
   const R = 6371000, r = x => x * Math.PI / 180, dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 const fmtDist = m => m == null ? '' : m < 950 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' km';
-/* hours 格式跟 Google Places 一樣：{periods:[{open:{day,hour,minute},close:{day,hour,minute}}]}，day 0＝週日。第二階段補資料後這裡就會生效 */
+/* hours 格式跟 Google Places 一樣：{periods:[{open:{day,hour,minute},close:{day,hour,minute}}]}，day 0＝週日。補上營業時間資料後這裡就會生效 */
 function isOpenNow(p, now = new Date()) {
   const per = p.hours && p.hours.periods;
   if (!per || !per.length) return null;
-  if (per.length === 1 && !per[0].close) return true;                       // 24 小時營業
+  if (per.length === 1 && !per[0].close) return true;
   const t = now.getDay() * 1440 + now.getHours() * 60 + now.getMinutes();
   return per.some(x => {
     if (!x.open || !x.close) return false;
@@ -76,6 +93,9 @@ function isOpenNow(p, now = new Date()) {
 }
 const ccName = c => { try { return new Intl.DisplayNames(['zh-TW'], { type: 'region' }).of(c) || c; } catch (e) { return c; } };
 const hasHours = () => PLACES.some(p => p.hours && p.hours.periods);
+const monthsAgo = d => { if (!d) return null; const [y, m] = d.split('-').map(Number), n = new Date(); return (n.getFullYear() - y) * 12 + (n.getMonth() + 1 - m) - (n.getDate() < (+d.slice(8, 10) || 1) && d.length > 7 ? 1 : 0); };
+const agoLabel = d => { const m = monthsAgo(d); return m == null ? '' : m <= 0 ? '本月加入' : m < 12 ? `${m} 個月前加入` : `${Math.floor(m / 12)} 年前加入`; };
+const ADDED = { '1m': 1, '3m': 3, '6m': 6, '1y': 12 };
 
 /* ---------- 搜尋與篩選 ---------- */
 /* 搜尋用 Fuse.js（Apache-2.0）做模糊比對：名稱、AI 關鍵字（例：鰻魚飯→鰻魚、丼飯、日式）、備註、地址、清單。多個詞要全部符合 */
@@ -104,28 +124,81 @@ function visible() {
   let out = PLACES.map(p => Object.assign({}, p, { d: ref ? dist(ref, p) : null }));
   const ids = UI.q ? searchIds(UI.q) : null;
   if (ids) out = out.filter(p => ids.has(p.id));
+  if (UI.cat !== '全部') out = out.filter(p => catOf(p) === UI.cat);
+  if (UI.subs.length) out = out.filter(p => UI.subs.some(t => subHit(p, t)));
   if (UI.inView && window.map) { const b = map.getBounds(); out = out.filter(p => b.contains([p.lat, p.lng])); }
   if (UI.dist) out = out.filter(p => p.d != null && p.d <= UI.dist);
-  if (UI.kinds.length) out = out.filter(p => UI.kinds.includes(kindOf(p)));
-  if (UI.cuisines.length) out = out.filter(p => p.cats.some(c => UI.cuisines.includes(c)));
+  if (UI.added) out = out.filter(p => { const m = monthsAgo(p.saved); return m != null && m <= ADDED[UI.added]; });
   if (UI.countries && UI.countries.length) out = out.filter(p => UI.countries.includes(p.cc));
   if (UI.lists.length) out = out.filter(p => (p.lists || []).some(l => UI.lists.includes(l)));
   if (UI.open) out = out.filter(p => isOpenNow(p) === true);
   return out.sort((a, b) => (a.d == null) - (b.d == null) || a.d - b.d);
 }
 
+/* ---------- 下方面板：跟著手指滑、放開後吸附到「縮小／一半／全開」三個高度（像 Google 地圖） ---------- */
+let sheetH = 300, sheetState = 'half';
+const snaps = () => { const H = window.innerHeight, full = H - 70; return { peek: Math.min($('card').hidden ? 130 : 230, full), half: Math.round(H * 0.46), full }; };
+function applySheet(h, animate) {
+  const el = $('sheet'), full = window.innerHeight - 70;
+  sheetH = h;
+  el.classList.toggle('drag', !animate);
+  el.style.transform = `translateY(${full - h}px)`;
+  document.documentElement.style.setProperty('--vis', Math.max(h, 0) + 'px');
+  const isFull = h >= full - 2;
+  el.classList.toggle('full', isFull);
+  $('btnLocate').classList.toggle('hide', isFull);
+}
+function setSheet(state) {
+  sheetState = state; applySheet(snaps()[state], true);
+  if (AUTOCENTER && ME) setTimeout(() => centerOn(ME.lat, ME.lng, map.getZoom(), false), 280);
+}
+(function () {
+  let d = null;
+  const isFull = () => sheetH >= window.innerHeight - 70 - 2;
+  function down(e) {
+    if (e.button > 0) return;
+    if (e.currentTarget.id === 'list' && isFull()) return;                     // 全開時清單自己捲動
+    if (e.target.closest('#card button, #card a')) return;
+    d = { y0: e.clientY, h0: sheetH, t0: performance.now(), moved: false, captured: false, el: e.currentTarget, id: e.pointerId, last: e.clientY, lt: performance.now(), v: 0 };
+    if (e.currentTarget.id !== 'list') { try { e.currentTarget.setPointerCapture(e.pointerId); d.captured = true; } catch (x) { } }   // 把手與卡片一按下就抓住手指（滑鼠也不會在移出範圍時斷掉）；清單要等真的拖動才抓，點選項目才不會被攔截
+  }
+  function move(e) {
+    if (!d || e.pointerId !== d.id) return;
+    const dy = e.clientY - d.y0;
+    if (!d.moved && Math.abs(dy) < 8) return;
+    if (!d.moved) { d.moved = true; try { d.el.setPointerCapture(e.pointerId); d.captured = true; } catch (x) { } $('sheet').classList.add('drag'); }
+    const now = performance.now(); d.v = (e.clientY - d.last) / Math.max(1, now - d.lt); d.last = e.clientY; d.lt = now;   // 手指速度（px/ms）
+    const s = snaps(); applySheet(Math.max(s.peek - 40, Math.min(s.full, d.h0 - dy)), false);
+  }
+  function up(e) {
+    if (!d || e.pointerId !== d.id) return;
+    const cur = d; d = null;
+    if (!cur.moved) {                                                           // 點一下：把手區在「一半」與「全開」之間切換
+      if (cur.el.id === 'grab') setSheet(sheetState === 'full' ? 'half' : sheetState === 'half' ? 'full' : 'half');
+      return;
+    }
+    const s = snaps(), target = sheetH - cur.v * 180;                           // 依速度往前推一段，甩一下就能跳到下一格
+    const best = Object.entries({ peek: s.peek, half: s.half, full: s.full }).sort((a, b) => Math.abs(a[1] - target) - Math.abs(b[1] - target))[0][0];
+    setSheet(best);
+  }
+  ['grab', 'card', 'list'].forEach(id => { const el = $(id); el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); });
+  window.addEventListener('resize', () => setSheet(sheetState));
+})();
+
 /* ---------- 地圖：OpenStreetMap 底圖（調淡）、Leaflet.markercluster（MIT）把密集的點聚合成數字 ---------- */
 const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([25.04, 121.55], 13);
 window.map = map;
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);   // 底圖用 CSS 降低飽和度（見 style.css），標記才醒目
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
 L.control.zoom({ position: 'topright' }).addTo(map);
-const cluster = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 42, disableClusteringAtZoom: 17, spiderfyOnMaxZoom: true, chunkedLoading: true }).addTo(map);
+const cluster = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 44, disableClusteringAtZoom: 17, spiderfyOnMaxZoom: true, chunkedLoading: true }).addTo(map);
 let meMarker = null, meCircle = null, markers = new Map();
+const syncZoomClass = () => $('map').classList.toggle('z16', map.getZoom() >= 16);
+map.on('zoomend', syncZoomClass); syncZoomClass();
 
 /* 讓「目標點」落在地圖「看得到的區域」正中間（上面有搜尋列、下面有面板，不是整個畫面的正中間） */
 function visibleCenterOffset() {
-  const top = $('top').offsetHeight, bottom = $('sheet').offsetHeight, H = window.innerHeight;
-  return H / 2 - (top + (H - top - bottom) / 2);          // 地圖中心要比目標點往下多少像素
+  const top = $('top').offsetHeight, bottom = sheetH, H = window.innerHeight;
+  return H / 2 - (top + (H - top - bottom) / 2);
 }
 function centerOn(lat, lng, zoom, animate) {
   const z = zoom || map.getZoom(), pt = map.project([lat, lng], z).add([0, visibleCenterOffset()]), c = map.unproject(pt, z);
@@ -133,53 +206,69 @@ function centerOn(lat, lng, zoom, animate) {
 }
 function fitAll(list) {
   if (!list.length) return;
-  map.fitBounds(list.map(p => [p.lat, p.lng]), { paddingTopLeft: [30, $('top').offsetHeight + 10], paddingBottomRight: [30, $('sheet').offsetHeight + 10], maxZoom: 15 });
+  map.fitBounds(list.map(p => [p.lat, p.lng]), { paddingTopLeft: [30, $('top').offsetHeight + 10], paddingBottomRight: [30, sheetH + 10], maxZoom: 15 });
 }
 
-function popupHtml(p) {
-  const g = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`;
-  const a = `https://maps.apple.com/?daddr=${p.lat},${p.lng}&dirflg=d`;
-  return `<div class="pp"><b>${esc(p.name)}</b><div>${(p.cats || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.d != null ? ' ' + fmtDist(p.d) : ''}</div>` +
-    (p.address ? `<div>${esc(p.address)}</div>` : '') + (p.note ? `<div>📝 ${esc(p.note)}</div>` : '') +
-    ((p.lists || []).length ? `<div class="hint" style="color:#6B7280">${esc(p.lists.join('、'))}</div>` : '') +
-    `<div class="row"><a href="${g}" target="_blank" rel="noopener">Google 導航</a><a class="alt" href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${safeUrl(p.url) ? `<a class="alt" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}</div></div>`;
+function markerIcon(p) {
+  return L.divIcon({ className: 'mk' + (p.id === SELECTED ? ' sel' : ''), html: `<span style="border-color:${COLOR[kindOf(p)]}">${emojiOf(p)}</span>`, iconSize: [32, 32], iconAnchor: [16, 16] });
 }
+const shortName = n => String(n).replace(/[（(].*$/, '').trim().slice(0, 9);
 function drawMarkers(list) {
   cluster.clearLayers(); markers = new Map();
   const arr = list.map(p => {
-    const m = L.circleMarker([p.lat, p.lng], { radius: 8, weight: 2, color: '#fff', fillColor: COLOR[kindOf(p)], fillOpacity: .95 });
+    const m = L.marker([p.lat, p.lng], { icon: markerIcon(p), keyboard: false });
+    m.bindTooltip(esc(shortName(p.name)), { permanent: true, direction: 'bottom', offset: [0, 14], className: 'lbl' });
     m.on('click', () => select(p, false)); markers.set(p.id, m); return m;
   });
   cluster.addLayers(arr);
 }
+function showCard(p) {
+  const g = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, a = `https://maps.apple.com/?daddr=${p.lat},${p.lng}&dirflg=d`;
+  const meta = [fmtDist(p.d), p.cc ? ccName(p.cc) : '', (p.lists || []).join('、'), agoLabel(p.saved)].filter(Boolean).join(' · ');
+  $('card').innerHTML = `<button class="x" id="cardX" aria-label="關閉">✕</button><div class="t">${emojiOf(p)} ${esc(p.name)}</div>` +
+    `<div class="m">${(p.cats || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${esc(meta)}</div>` +
+    (p.dishes && p.dishes.length ? `<div class="dishes">🍴 熱門：${esc(p.dishes.join('、'))}</div>` : '') +
+    (p.address ? `<div class="m">${esc(p.address)}</div>` : '') + (p.note ? `<div class="m">📝 ${esc(p.note)}</div>` : '') +
+    `<div class="card-actions"><a class="go" href="${g}" target="_blank" rel="noopener">導航</a><a href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${safeUrl(p.url) ? `<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}</div>`;
+  $('card').hidden = false;
+}
 function select(p, fly = true) {
-  SELECTED = p.id;
+  const prev = SELECTED; SELECTED = p.id;
+  [prev, p.id].forEach(id => { const m = markers.get(id), pp = PLACES.find(x => x.id === id); if (m && pp) m.setIcon(markerIcon(pp)); });
+  showCard(Object.assign({}, p, { d: p.d != null ? p.d : (ME ? dist(ME, p) : null) }));
+  setSheet('peek');
   const m = markers.get(p.id);
-  if (m) { m.bindPopup(popupHtml(p), { autoPan: false, offset: [0, -4] }); cluster.zoomToShowLayer(m, () => m.openPopup()); }
-  if (fly) { setSheet('peek'); centerOn(p.lat, p.lng, Math.max(map.getZoom(), 16), true); }
+  const go = () => centerOn(p.lat, p.lng, Math.max(map.getZoom(), 16), true);
+  if (m) cluster.zoomToShowLayer(m, () => { m.setIcon(markerIcon(p)); });
+  setTimeout(go, 60);
   document.querySelectorAll('.pl').forEach(el => el.classList.toggle('sel', el.dataset.id === p.id));
-  const el = document.querySelector(`.pl[data-id="${CSS.escape(p.id)}"]`);
-  if (el) el.scrollIntoView({ block: 'nearest' });
+}
+function closeCard() {
+  const prev = SELECTED; SELECTED = null; $('card').hidden = true;
+  const m = markers.get(prev), pp = PLACES.find(x => x.id === prev); if (m && pp) m.setIcon(markerIcon(pp));
+  setSheet('half');
 }
 
 /* ---------- 畫面 ---------- */
+function renderSeg() {
+  const n = c => c === '全部' ? PLACES.length : PLACES.filter(p => catOf(p) === c).length;
+  $('seg').innerHTML = TOP_CATS.map(c => `<button data-cat="${c}" class="${UI.cat === c ? 'on' : ''}">${c} <small>${n(c)}</small></button>`).join('');
+}
 function renderChips() {
-  const kinds = KINDS.filter(c => PLACES.some(p => kindOf(p) === c));
+  const subs = subOptions(UI.cat);
   $('chips').innerHTML =
     `<button class="chip${UI.inView ? ' on' : ''}" data-k="view">此區域</button>` +
     (hasHours() ? `<button class="chip${UI.open ? ' on' : ''}" data-k="open">營業中</button>` : '') +
     `<button class="chip${UI.dist === 1000 ? ' on' : ''}" data-k="d1">1 km 內</button>` +
-    kinds.map(c => `<button class="chip${UI.kinds.includes(c) ? ' on' : ''}" data-kind="${c}">${c}</button>`).join('') +
-    CUISINES.filter(c => PLACES.some(p => p.cats.includes(c))).slice(0, 12).map(c => `<button class="chip${UI.cuisines.includes(c) ? ' on' : ''}" data-cuisine="${c}">${c}</button>`).join('');
-  const n = (UI.dist ? 1 : 0) + UI.kinds.length + UI.cuisines.length + UI.lists.length + (UI.countries || []).length + (UI.open ? 1 : 0) + (UI.inView ? 1 : 0);
+    subs.map(([t, n]) => `<button class="chip${UI.subs.includes(t) ? ' on' : ''}" data-sub="${esc(t)}">${esc(t)}<small>${n}</small></button>`).join('');
+  const n = (UI.dist ? 1 : 0) + UI.lists.length + (UI.countries || []).length + (UI.open ? 1 : 0) + (UI.inView ? 1 : 0) + (UI.added ? 1 : 0) + UI.subs.length + (UI.cat !== '全部' ? 1 : 0);
   $('fcount').textContent = n || '';
 }
 function renderPanel() {
   const seg = (id, opts, cur, multi) => { $(id).innerHTML = opts.map(([v, label, dis]) => `<button data-v="${esc(v)}" class="${(multi ? cur.includes(v) : cur === v) ? 'on' : ''}"${dis ? ' disabled' : ''}>${esc(label)}</button>`).join(''); };
   const cnt = f => PLACES.filter(f).length;
   seg('fDist', [[0, '不限'], [500, '500 m'], [1000, '1 km'], [3000, '3 km'], [10000, '10 km']].map(x => [String(x[0]), x[1]]), String(UI.dist), false);
-  seg('fKind', KINDS.filter(c => cnt(p => kindOf(p) === c)).map(c => [c, `${c} ${cnt(p => kindOf(p) === c)}`]), UI.kinds, true);
-  seg('fCuisine', CUISINES.filter(c => cnt(p => p.cats.includes(c))).map(c => [c, `${c} ${cnt(p => p.cats.includes(c))}`]), UI.cuisines, true);
+  seg('fAdded', [['', '不限'], ['1m', '最近 1 個月'], ['3m', '3 個月'], ['6m', '半年'], ['1y', '1 年']], UI.added, false);
   const lists = [...new Set(PLACES.flatMap(p => p.lists || []))];
   $('rowList').style.display = lists.length > 1 ? '' : 'none';
   seg('fList', lists.map(l => [l, `${l} ${cnt(p => (p.lists || []).includes(l))}`]), UI.lists, true);
@@ -188,47 +277,38 @@ function renderPanel() {
   seg('fCountry', ccs.map(c => [c, `${ccName(c)} ${cnt(p => p.cc === c)}`]), UI.countries || [], true);
   seg('fOpen', [['0', '不限'], ['1', hasHours() ? '營業中' : '營業中（需要營業時間資料）', !hasHours()]], UI.open ? '1' : '0', false);
 }
+function listRow(p) {
+  const tags = [...new Set((p.tags || []).filter(t => /[一-鿿]/.test(t) && !GENERIC.has(t) && !(p.cats || []).includes(t)))].slice(0, 2);
+  const o = isOpenNow(p);
+  return `<div class="pl${p.id === SELECTED ? ' sel' : ''}" data-id="${esc(p.id)}"><span class="nm">${emojiOf(p)} ${esc(p.name)}</span><span class="ds">${fmtDist(p.d)}</span>` +
+    `<span class="mt">${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${[...new Set(p.cats || [])].map(c => `<span class="tag">${esc(c)}</span>`).join('')}${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}` +
+    `${o === true ? '<b style="color:#16A34A">營業中 </b>' : o === false ? '休息中 ' : ''}${agoLabel(p.saved) ? esc(agoLabel(p.saved)) : ''}</span>` +
+    (p.dishes && p.dishes.length ? `<span class="nt dishes">🍴 ${esc(p.dishes.slice(0, 3).join('、'))}</span>` : '') +
+    (p.note ? `<span class="nt">📝 ${esc(p.note)}</span>` : '') + '</div>';
+}
 function render() {
   const list = visible();
   drawMarkers(list);
-  renderChips();
+  renderSeg(); renderChips();
   $('q').placeholder = UI.inView ? '在目前地圖範圍內搜尋…' : '搜尋我存的地點：鰻魚飯、義大利餐廳、咖啡…';
   const shown = list.slice(0, 200);
   $('summary').innerHTML = `<span>${list.length} / ${PLACES.length} 個地點${UI.inView ? '・地圖範圍內' : ''}${ME ? '・依離你的距離' : '・依離地圖中心的距離'}</span><span>${list.length > 200 ? '只列出最近 200 筆' : ''}</span>`;
-  $('list').innerHTML = shown.length ? shown.map(p => `<div class="pl${p.id === SELECTED ? ' sel' : ''}" data-id="${esc(p.id)}"><span class="nm">${esc(p.name)}</span><span class="ds">${fmtDist(p.d)}</span>` +
-    `<span class="mt">${p.cats.map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.cc ? esc(ccName(p.cc)) + ' · ' : ''}${esc((p.lists || []).join('、'))}${p.saved ? ' · 存於 ' + esc(p.saved) : ''}${isOpenNow(p) === true ? ' · <b style="color:#16A34A">營業中</b>' : isOpenNow(p) === false ? ' · 休息中' : ''}</span>` +
-    (p.note ? `<span class="nt">📝 ${esc(p.note)}</span>` : '') + '</div>').join('')
-    : `<div class="empty">${PLACES.length ? '沒有符合的地點，試試放寬篩選' : '還沒有資料。按右上角「⋯」匯入 Google Takeout 檔案，或載入示範資料。'}</div>`;
+  $('list').innerHTML = shown.length ? shown.map(listRow).join('')
+    : `<div class="empty">${PLACES.length ? '沒有符合的地點，試試放寬篩選' : '還沒有資料。按右上角「⋯」輸入同步密碼、匯入 Google Takeout 檔案，或載入示範資料。'}</div>`;
   $('menuInfo').textContent = `目前有 ${PLACES.length} 個地點${PLACES.length ? '、' + new Set(PLACES.flatMap(p => p.lists || [])).size + ' 個清單' : ''}。`;
-  store.set('ui:v1', UI);
+  store.set('ui:v2', UI);
   if (AUTOCENTER && ME) centerOn(ME.lat, ME.lng, map.getZoom(), false);
 }
 let rT = null;
 const renderSoon = () => { clearTimeout(rT); rT = setTimeout(render, 120); };
-
-/* ---------- 底部面板（拖曳或點一下切換高度） ---------- */
-function setSheet(s) { const el = $('sheet'); el.className = s; document.body.className = s; }
-(function () {
-  const h = $('handle'); let y0 = null, moved = false;
-  h.addEventListener('pointerdown', e => { y0 = e.clientY; moved = false; h.setPointerCapture(e.pointerId); });
-  h.addEventListener('pointermove', e => { if (y0 != null && Math.abs(e.clientY - y0) > 8) moved = true; });
-  h.addEventListener('pointerup', e => {
-    if (y0 == null) return;
-    const dy = e.clientY - y0, cur = $('sheet').className; y0 = null;
-    const order = ['peek', 'half', 'full'], i = order.indexOf(cur);
-    if (!moved) return setSheet(order[(i + 1) % 3]);
-    setSheet(order[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1)))]);
-  });
-})();
-setSheet('half');
 
 /* ---------- 定位 ---------- */
 function onPos(pos) {
   const first = !ME;
   ME = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy };
   if (!meMarker) {
-    meMarker = L.marker([ME.lat, ME.lng], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16] }), zIndexOffset: 1000 }).addTo(map);
-    meCircle = L.circle([ME.lat, ME.lng], { radius: ME.acc, weight: 1, color: '#2563EB', fillOpacity: .08 }).addTo(map);
+    meMarker = L.marker([ME.lat, ME.lng], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [18, 18] }), zIndexOffset: 1000, interactive: false }).addTo(map);
+    meCircle = L.circle([ME.lat, ME.lng], { radius: ME.acc, weight: 1, color: '#2563EB', fillOpacity: .08, interactive: false }).addTo(map);
   } else { meMarker.setLatLng([ME.lat, ME.lng]); meCircle.setLatLng([ME.lat, ME.lng]).setRadius(ME.acc); }
   if (first) { AUTOCENTER = true; centerOn(ME.lat, ME.lng, 15, false); setTimeout(() => { AUTOCENTER = false; }, 4000); }
   renderSoon();
@@ -244,30 +324,31 @@ $('q').value = UI.q;
 $('q').addEventListener('input', e => { UI.q = e.target.value.trim(); renderSoon(); });
 $('btnFilter').onclick = () => { renderPanel(); $('filterPanel').hidden = !$('filterPanel').hidden; };
 $('btnDone').onclick = () => { $('filterPanel').hidden = true; };
-$('btnClear').onclick = () => { UI = Object.assign(UI, { dist: 0, kinds: [], cuisines: [], lists: [], countries: [], open: false, inView: false }); renderPanel(); render(); };
+$('btnClear').onclick = () => { UI = Object.assign(UI, { cat: '全部', subs: [], dist: 0, added: '', lists: [], countries: [], open: false, inView: false }); renderPanel(); render(); };
 $('btnMenu').onclick = () => { $('menu').hidden = false; };
 $('btnCloseMenu').onclick = () => { $('menu').hidden = true; };
+$('seg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; UI.cat = b.dataset.cat; UI.subs = []; render(); });
 $('chips').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const tog = (arr, v) => arr.includes(v) ? arr.filter(c => c !== v) : arr.concat(v);
   if (b.dataset.k === 'open') UI.open = !UI.open;
   else if (b.dataset.k === 'view') UI.inView = !UI.inView;
   else if (b.dataset.k === 'd1') UI.dist = UI.dist === 1000 ? 0 : 1000;
-  else if (b.dataset.kind) UI.kinds = tog(UI.kinds, b.dataset.kind);
-  else if (b.dataset.cuisine) UI.cuisines = tog(UI.cuisines, b.dataset.cuisine);
+  else if (b.dataset.sub) UI.subs = tog(UI.subs, b.dataset.sub);
   render();
 });
 $('filterPanel').addEventListener('click', e => {
   const b = e.target.closest('button[data-v]'); if (!b) return;
   const id = b.parentElement.id, v = b.dataset.v, tog = (arr) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat(v);
-  if (id === 'fDist') UI.dist = +v; else if (id === 'fKind') UI.kinds = tog(UI.kinds); else if (id === 'fCuisine') UI.cuisines = tog(UI.cuisines);
-  else if (id === 'fList') UI.lists = tog(UI.lists); else if (id === 'fCountry') UI.countries = tog(UI.countries || []); else if (id === 'fOpen') UI.open = v === '1';
+  if (id === 'fDist') UI.dist = +v; else if (id === 'fAdded') UI.added = v; else if (id === 'fList') UI.lists = tog(UI.lists);
+  else if (id === 'fCountry') UI.countries = tog(UI.countries || []); else if (id === 'fOpen') UI.open = v === '1';
   renderPanel(); render();
 });
+$('list').addEventListener('click', e => { const el = e.target.closest('.pl'); if (!el) return; const p = visible().find(x => x.id === el.dataset.id); if (p) select(p); });
+$('card').addEventListener('click', e => { if (e.target.closest('#cardX')) closeCard(); });
 $('map').addEventListener('pointerdown', () => { AUTOCENTER = false; });   // 你一碰地圖就不再自動置中
 let mvT = null;
 map.on('moveend', () => { if (UI.inView) { clearTimeout(mvT); mvT = setTimeout(render, 250); } });
-$('list').addEventListener('click', e => { const el = e.target.closest('.pl'); if (!el) return; const p = visible().find(x => x.id === el.dataset.id); if (p) select(p); });
 
 /* ---------- 匯入 Google Takeout ---------- */
 function parseCSV(text) {
@@ -320,7 +401,7 @@ function fromGeoJSON(text, list) {
     const unnamed = !name;
     if (unnamed) { if (!lat && !lng) return; name = `未命名地點（${lat.toFixed(4)}, ${lng.toFixed(4)}）`; }
     const rec = { name: clip(name), address: clip(loc.Address || loc.address || ''), note: unnamed ? '' : clip(pr.Comment || pr.Note || pr.note || ''), url,
-      lists: [clip(list)], cc: String(loc.country_code || loc['Country Code'] || '').slice(0, 2).toUpperCase(), saved: String(pr.date || '').slice(0, 7), unnamed };
+      lists: [clip(list)], cc: String(loc.country_code || loc['Country Code'] || '').slice(0, 2).toUpperCase(), saved: String(pr.date || '').slice(0, 10), unnamed };
     if (lat || lng) out.push(Object.assign(rec, { lat, lng })); else miss.push(rec);
   });
   return { out, miss };
@@ -456,6 +537,7 @@ $('showPass').onchange = e => { $('syncPass').type = e.target.checked ? 'text' :
 
 /* ---------- 啟動 ---------- */
 PLACES.forEach(p => { p.cats = deriveCats(p); });
+setSheet('half');
 render();
 startGeo();
 trySync(false);

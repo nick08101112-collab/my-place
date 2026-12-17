@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org https://*.tile.openstreetmap.org; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="我的地標">
@@ -22,26 +22,26 @@
 
 <div id="top">
   <div id="searchbar">
-    <input id="q" type="search" placeholder="搜尋我存的地點：義大利餐廳、咖啡、拉麵…" autocomplete="off" enterkeyhint="search">
+    <input id="q" type="search" placeholder="搜尋我存的地點：鰻魚飯、義大利餐廳、咖啡…" autocomplete="off" enterkeyhint="search">
     <button id="btnFilter" aria-label="篩選">篩選<span id="fcount"></span></button>
     <button id="btnMenu" aria-label="設定">⋯</button>
   </div>
+  <div id="seg"></div>
   <div id="chips"></div>
 </div>
 
 <div id="filterPanel" hidden>
   <details class="fp" open><summary>距離</summary><div class="seg" id="fDist"></div></details>
-  <details class="fp" open><summary>類型</summary><div class="seg wrap" id="fKind"></div></details>
-  <details class="fp" open><summary>菜系</summary><div class="seg wrap" id="fCuisine"></div></details>
+  <details class="fp"><summary>加入時間</summary><div class="seg" id="fAdded"></div><p class="hint">只有「加星號」的地點有加入日期；想去、最愛清單的 Google 匯出沒有日期。</p></details>
   <details class="fp" id="rowList"><summary>清單</summary><div class="seg wrap" id="fList"></div></details>
   <details class="fp" id="rowCountry"><summary>國家／地區</summary><div class="seg wrap" id="fCountry"></div></details>
   <details class="fp"><summary>營業時間</summary><div class="seg" id="fOpen"></div></details>
   <div class="fp-actions"><button id="btnClear">清除篩選</button><button id="btnDone" class="pri">完成</button></div>
 </div>
 
-<div id="sheet" class="peek">
-  <div id="handle"><span></span></div>
-  <div id="summary"></div>
+<div id="sheet">
+  <div id="grab"><span class="bar"></span><div id="summary"></div></div>
+  <div id="card" hidden></div>
   <div id="list"></div>
 </div>
 
@@ -58,7 +58,7 @@
       <button id="btnSync" class="pri">立即同步</button>
     </div>
     <label class="filebtn">匯入 Google Takeout 檔案<input id="fileIn" type="file" multiple accept=".zip,.json,.geojson,.csv,.kml,.kmz"></label>
-    <p class="hint">支援 Takeout 的 zip，或裡面的 Saved Places.json、各清單的 CSV、My Maps 的 KML。資料只存在這支手機的瀏覽器裡，不會上傳。</p>
+    <p class="hint">支援 Takeout 的 zip，或裡面的 Saved Places.json、各清單的 CSV、My Maps 的 KML／KMZ。資料只存在這支手機的瀏覽器裡，不會上傳。</p>
     <div id="importMsg"></div>
     <button id="btnDemo">載入示範資料</button>
     <button id="btnWipe" class="danger">清除所有資料</button>
