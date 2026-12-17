@@ -329,7 +329,14 @@ function select(p, fly = true) {
   const go = () => centerOn(p.lat, p.lng, Math.max(map.getZoom(), 16), true);
   try { if (m) cluster.zoomToShowLayer(m, () => { m.setIcon(markerIcon(p)); }); } catch (e) { /* 標記還在分批載入時略過 */ }
   setTimeout(go, 60);
-  document.querySelectorAll('.pl').forEach(el => el.classList.toggle('sel', el.dataset.id === p.id));
+  const L_ = $('list');
+  L_.querySelectorAll('.pl').forEach(el => el.classList.toggle('sel', el.dataset.id === p.id));
+  let row = [...L_.querySelectorAll('.pl')].find(el => el.dataset.id === p.id);
+  if (!row) {   // 不在目前列出的名單裡（例如超過 200 筆）→ 插到最上面
+    L_.insertAdjacentHTML('afterbegin', listRow(Object.assign({}, p, { d: p.d != null ? p.d : (ME ? dist(ME, p) : null) })));
+    row = L_.firstElementChild;
+  }
+  L_.scrollTop = Math.max(0, row.offsetTop - 4);   // 清單捲到被選的那一列
 }
 function closeCard() {
   const prev = SELECTED; SELECTED = null; $('card').hidden = true;
@@ -380,6 +387,7 @@ function render() {
   renderSeg(); renderChips();
   $('q').placeholder = UI.scope === 'view' ? '在目前地圖範圍內搜尋…' : '搜尋我存的地點：鰻魚飯、義大利餐廳、咖啡…';
   const shown = list.slice(0, 200);
+  if (SELECTED && !shown.some(x => x.id === SELECTED)) { const sp = PLACES.find(x => x.id === SELECTED); if (sp) shown.unshift(Object.assign({}, sp, { d: ME ? dist(ME, sp) : null })); }
   $('summary').innerHTML = `<span>${list.length} / ${PLACES.length} 個地點・${scopeLabel(UI.scope)}${ME ? '・依離你的距離' : '・依離地圖中心的距離'}</span><span>${list.length > 200 ? '只列出最近 200 筆' : ''}</span>`;
   $('list').innerHTML = shown.length ? shown.map(listRow).join('')
     : `<div class="empty">${PLACES.length ? (UI.scope !== 'all' ? `${scopeLabel(UI.scope)}沒有符合的地點。點左上角的「${scopeLabel(UI.scope)}」可以換更大的範圍。` : '沒有符合的地點，試試放寬篩選') : '還沒有資料。按右上角「⋯」輸入同步密碼、匯入 Google Takeout 檔案，或載入示範資料。'}</div>`;
