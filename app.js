@@ -16,7 +16,8 @@ const clip = s => String(s == null ? '' : s).slice(0, MAX_TEXT);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let PLACES = store.get('places:v1', []);
-let UI = Object.assign({ q: '', cat: '全部', subs: [], dist: 0, added: '', lists: [], countries: [], open: false, inView: false, minStar: 0 }, store.get('ui:v2', {}));
+let UI = Object.assign({ q: '', cat: '全部', subs: [], scope: 'view', added: '', lists: [], countries: [], open: false, minStar: 0 }, store.get('ui:v2', {}));
+if (!['view', 'all', 1000, 2000, 5000].includes(UI.scope)) UI.scope = 'view';
 /* 評分：0＝不推薦（只用來降權，抽籤不會抽到）、1＝普通（也不抽）、2、3＝喜歡。沒有評分(null)的店仍然會被抽到。
    評分可以經由 GitHub 私人倉庫共用（見下方「共用評分」），以時間較新的為準 */
 let RATE = (() => { const v2 = store.get('rate:v2', null); if (v2) return v2; const old = store.get('rate:v1', {}), o = {}; Object.keys(old).forEach(id => { o[id] = { n: old[id], t: Date.now() }; }); return o; })();
@@ -67,9 +68,10 @@ const emojiOf = p => { const c = (p.cats || []).find(x => EMO_CUISINE[x]); retur
 const hasC = (p, ...cs) => cs.some(c => (p.cats || []).includes(c));
 const isTofu = p => /豆花/.test(p.name) || (p.tags || []).some(t => /豆花/.test(t));
 const FOOD_GROUPS = [
-  ['日式', p => hasC(p, '日式')], ['台式／中式', p => hasC(p, '台式', '中式')], ['義式', p => hasC(p, '義式')], ['西餐', p => hasC(p, '法式', '西式', '美式', '墨西哥', '中東')],
-  ['亞洲', p => hasC(p, '韓式', '泰式', '越南', '東南亞', '印度')], ['火鍋燒肉', p => hasC(p, '火鍋', '燒肉烤肉')], ['咖啡', p => kindOf(p) === '咖啡'],
-  ['豆花', isTofu], ['甜點', p => kindOf(p) === '甜點' && !isTofu(p)], ['酒吧', p => kindOf(p) === '酒吧'], ['早午餐', p => hasC(p, '早午餐')], ['素食', p => hasC(p, '素食')], ['海鮮', p => hasC(p, '海鮮')]
+  ['日式', p => hasC(p, '日式')], ['台／中式', p => hasC(p, '台式', '中式')], ['豆花', isTofu],
+  ['咖啡', p => kindOf(p) === '咖啡'], ['甜點', p => kindOf(p) === '甜點' && !isTofu(p)], ['義式', p => hasC(p, '義式')], ['西餐', p => hasC(p, '法式', '西式', '美式', '墨西哥', '中東')],
+  ['亞洲', p => hasC(p, '韓式', '泰式', '越南', '東南亞', '印度')], ['火鍋燒肉', p => hasC(p, '火鍋', '燒肉烤肉')], ['酒吧', p => kindOf(p) === '酒吧'],
+  ['早午餐', p => hasC(p, '早午餐')], ['素食', p => hasC(p, '素食')], ['海鮮', p => hasC(p, '海鮮')]
 ];
 const OTHER_GROUPS = [['住宿', p => kindOf(p) === '住宿'], ['購物', p => kindOf(p) === '購物']];
 let GROUP_CACHE = {};
@@ -83,7 +85,9 @@ function groupsFor(cat) {          // 回傳 [[標籤, 判斷函式, 數量]…]
     const extra = [...cnt].filter(([, n]) => n >= 5).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([t]) => [t, p => (p.tags || []).includes(t)]);
     defs = defs.concat(extra);
   }
-  const out = defs.map(([l, f]) => [l, f, pool.filter(f).length]).filter(g => g[2] >= 3).sort((a, b) => b[2] - a[2]).slice(0, 10);
+  let out = defs.map(([l, f]) => [l, f, pool.filter(f).length]).filter(g => g[2] >= 3);
+  if (cat !== '餐飲' && cat !== '全部') out.sort((a, b) => b[2] - a[2]);        // 餐飲、全部：照上面固定的順序（最愛的在前）；景點、其他：多的在前
+  out = out.slice(0, 12);
   GROUP_CACHE = { [key]: out }; return out;
 }
 const subMatch = p => { const gs = groupsFor(UI.cat); return UI.subs.some(l => { const g = gs.find(x => x[0] === l); return g && g[1](p); }); };
@@ -113,7 +117,8 @@ const ccName = c => { try { return new Intl.DisplayNames(['zh-TW'], { type: 'reg
 const hasHours = () => PLACES.some(p => p.hours && p.hours.periods);
 const monthsAgo = d => { if (!d) return null; const [y, m] = d.split('-').map(Number), n = new Date(); return (n.getFullYear() - y) * 12 + (n.getMonth() + 1 - m) - (n.getDate() < (+d.slice(8, 10) || 1) && d.length > 7 ? 1 : 0); };
 const agoLabel = d => { const m = monthsAgo(d); return m == null ? '' : m <= 0 ? '本月加入' : m < 12 ? `${m} 個月前加入` : `${Math.floor(m / 12)} 年前加入`; };
-const DIST_STEPS = [0, 1000, 2000, 5000];
+const SCOPES = ['view', 1000, 2000, 5000, 'all'];
+const scopeLabel = v => v === 'view' ? '此區域' : v === 'all' ? '全部' : fmtDist(v) + ' 內';
 const ADDED = { '1m': 1, '3m': 3, '6m': 6, '1y': 12 };
 
 /* ---------- 搜尋與篩選 ---------- */
@@ -146,8 +151,8 @@ function visible() {
   if (UI.cat !== '全部') out = out.filter(p => catOf(p) === UI.cat);
   if (UI.subs.length) out = out.filter(subMatch);
   if (UI.minStar) out = out.filter(p => (rating(p.id) || 0) >= UI.minStar);
-  if (UI.inView && window.map) { const b = map.getBounds(); out = out.filter(p => b.contains([p.lat, p.lng])); }
-  if (UI.dist) out = out.filter(p => p.d != null && p.d <= UI.dist);
+  if (UI.scope === 'view' && window.map) { const b = map.getBounds(); out = out.filter(p => b.contains([p.lat, p.lng])); }
+  else if (typeof UI.scope === 'number') out = out.filter(p => p.d != null && p.d <= UI.scope);
   if (UI.added) out = out.filter(p => { const m = monthsAgo(p.saved); return m != null && m <= ADDED[UI.added]; });
   if (UI.countries && UI.countries.length) out = out.filter(p => UI.countries.includes(p.cc));
   if (UI.lists.length) out = out.filter(p => (p.lists || []).some(l => UI.lists.includes(l)));
@@ -166,7 +171,7 @@ function applySheet(h, animate) {
   document.documentElement.style.setProperty('--vis', Math.max(h, 0) + 'px');
   const isFull = h >= full - 2;
   el.classList.toggle('full', isFull);
-  $('btnLocate').classList.toggle('hide', isFull);
+  $('fab').classList.toggle('hide', isFull);
 }
 function setSheet(state) {
   sheetState = state; applySheet(snaps()[state], true);
@@ -340,19 +345,17 @@ function renderSeg() {
 function renderChips() {
   const gs = groupsFor(UI.cat);
   $('chips').innerHTML =
-    `<button class="chip rand" data-k="rand">🎲 抽一間</button>` +
-    `<button class="chip${UI.minStar ? ' on' : ''}" data-k="star">★ 2 星以上</button>` +
-    `<button class="chip${UI.inView ? ' on' : ''}" data-k="view">此區域</button>` +
+    `<button class="chip scope on" data-k="scope">${scopeLabel(UI.scope)}</button>` +
     (hasHours() ? `<button class="chip${UI.open ? ' on' : ''}" data-k="open">營業中</button>` : '') +
-    `<button class="chip${UI.dist ? ' on' : ''}" data-k="d1">${UI.dist ? fmtDist(UI.dist) + ' 內' : '距離'}</button>` +
     gs.map(([t, , n]) => `<button class="chip${UI.subs.includes(t) ? ' on' : ''}" data-sub="${esc(t)}">${esc(t)}<small>${n}</small></button>`).join('');
-  const n = (UI.dist ? 1 : 0) + UI.lists.length + (UI.countries || []).length + (UI.open ? 1 : 0) + (UI.inView ? 1 : 0) + (UI.added ? 1 : 0) + UI.subs.length + (UI.minStar ? 1 : 0) + (UI.cat !== '全部' ? 1 : 0);
+  $('btnStar').classList.toggle('on', !!UI.minStar);
+  const n = UI.lists.length + (UI.countries || []).length + (UI.open ? 1 : 0) + (UI.added ? 1 : 0) + UI.subs.length + (UI.minStar ? 1 : 0) + (UI.cat !== '全部' ? 1 : 0);
   $('fcount').textContent = n || '';
 }
 function renderPanel() {
   const seg = (id, opts, cur, multi) => { $(id).innerHTML = opts.map(([v, label, dis]) => `<button data-v="${esc(v)}" class="${(multi ? cur.includes(v) : cur === v) ? 'on' : ''}"${dis ? ' disabled' : ''}>${esc(label)}</button>`).join(''); };
   const cnt = f => PLACES.filter(f).length;
-  seg('fDist', [[0, '不限'], [500, '500 m'], [1000, '1 km'], [3000, '3 km'], [10000, '10 km']].map(x => [String(x[0]), x[1]]), String(UI.dist), false);
+  seg('fDist', SCOPES.map(v => [String(v), scopeLabel(v)]), String(UI.scope), false);
   seg('fAdded', [['', '不限'], ['1m', '最近 1 個月'], ['3m', '3 個月'], ['6m', '半年'], ['1y', '1 年']], UI.added, false);
   const lists = [...new Set(PLACES.flatMap(p => p.lists || []))];
   $('rowList').style.display = lists.length > 1 ? '' : 'none';
@@ -375,11 +378,11 @@ function render() {
   const list = visible();
   drawMarkers(list);
   renderSeg(); renderChips();
-  $('q').placeholder = UI.inView ? '在目前地圖範圍內搜尋…' : '搜尋我存的地點：鰻魚飯、義大利餐廳、咖啡…';
+  $('q').placeholder = UI.scope === 'view' ? '在目前地圖範圍內搜尋…' : '搜尋我存的地點：鰻魚飯、義大利餐廳、咖啡…';
   const shown = list.slice(0, 200);
-  $('summary').innerHTML = `<span>${list.length} / ${PLACES.length} 個地點${UI.inView ? '・地圖範圍內' : ''}${ME ? '・依離你的距離' : '・依離地圖中心的距離'}</span><span>${list.length > 200 ? '只列出最近 200 筆' : ''}</span>`;
+  $('summary').innerHTML = `<span>${list.length} / ${PLACES.length} 個地點・${scopeLabel(UI.scope)}${ME ? '・依離你的距離' : '・依離地圖中心的距離'}</span><span>${list.length > 200 ? '只列出最近 200 筆' : ''}</span>`;
   $('list').innerHTML = shown.length ? shown.map(listRow).join('')
-    : `<div class="empty">${PLACES.length ? '沒有符合的地點，試試放寬篩選' : '還沒有資料。按右上角「⋯」輸入同步密碼、匯入 Google Takeout 檔案，或載入示範資料。'}</div>`;
+    : `<div class="empty">${PLACES.length ? (UI.scope !== 'all' ? `${scopeLabel(UI.scope)}沒有符合的地點。點左上角的「${scopeLabel(UI.scope)}」可以換更大的範圍。` : '沒有符合的地點，試試放寬篩選') : '還沒有資料。按右上角「⋯」輸入同步密碼、匯入 Google Takeout 檔案，或載入示範資料。'}</div>`;
   $('menuInfo').textContent = `目前有 ${PLACES.length} 個地點${PLACES.length ? '、' + new Set(PLACES.flatMap(p => p.lists || [])).size + ' 個清單' : ''}。`;
   store.set('ui:v2', UI);
   if (AUTOCENTER && ME) centerOn(ME.lat, ME.lng, map.getZoom(), false);
@@ -402,6 +405,8 @@ function startGeo() {
   if (!navigator.geolocation) return;
   navigator.geolocation.watchPosition(onPos, () => { }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
 }
+$('btnRand').onclick = () => randomPick();
+$('btnStar').onclick = () => { UI.minStar = UI.minStar ? 0 : 2; render(); toast(UI.minStar ? '只顯示你評 2 星以上的地點' : '顯示全部評分'); };
 $('btnLocate').onclick = () => { if (ME) centerOn(ME.lat, ME.lng, 16, true); else startGeo(); };
 
 /* ---------- 事件 ---------- */
@@ -409,7 +414,7 @@ $('q').value = UI.q;
 $('q').addEventListener('input', e => { UI.q = e.target.value.trim(); renderSoon(); });
 $('btnFilter').onclick = () => { renderPanel(); $('filterPanel').hidden = !$('filterPanel').hidden; };
 $('btnDone').onclick = () => { $('filterPanel').hidden = true; };
-$('btnClear').onclick = () => { UI = Object.assign(UI, { cat: '全部', subs: [], dist: 0, added: '', lists: [], countries: [], open: false, inView: false, minStar: 0 }); renderPanel(); render(); };
+$('btnClear').onclick = () => { UI = Object.assign(UI, { cat: '全部', subs: [], scope: 'view', added: '', lists: [], countries: [], open: false, minStar: 0 }); renderPanel(); render(); };
 $('btnMenu').onclick = () => { $('menu').hidden = false; };
 $('btnCloseMenu').onclick = () => { $('menu').hidden = true; };
 $('seg').addEventListener('click', e => {      // 點大類（不管是不是同一個）：只重設下面這個大類的小項；距離、營業中、★ 2 星以上、此區域保留
@@ -421,17 +426,14 @@ $('chips').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const tog = (arr, v) => arr.includes(v) ? arr.filter(c => c !== v) : arr.concat(v);
   if (b.dataset.k === 'open') UI.open = !UI.open;
-  else if (b.dataset.k === 'view') UI.inView = !UI.inView;
-  else if (b.dataset.k === 'star') UI.minStar = UI.minStar ? 0 : 2;
-  else if (b.dataset.k === 'rand') { randomPick(); return; }
-  else if (b.dataset.k === 'd1') UI.dist = DIST_STEPS[(DIST_STEPS.indexOf(UI.dist) + 1) % DIST_STEPS.length];   // 點一下 1 km → 再點 2 km → 5 km → 再點取消
+  else if (b.dataset.k === 'scope') UI.scope = SCOPES[(SCOPES.indexOf(UI.scope) + 1) % SCOPES.length];   // 此區域 → 1 km → 2 km → 5 km → 全部 → 回到此區域
   else if (b.dataset.sub) UI.subs = tog(UI.subs, b.dataset.sub);
   render();
 });
 $('filterPanel').addEventListener('click', e => {
   const b = e.target.closest('button[data-v]'); if (!b) return;
   const id = b.parentElement.id, v = b.dataset.v, tog = (arr) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat(v);
-  if (id === 'fDist') UI.dist = +v; else if (id === 'fAdded') UI.added = v; else if (id === 'fList') UI.lists = tog(UI.lists);
+  if (id === 'fDist') UI.scope = isNaN(+v) ? v : +v; else if (id === 'fAdded') UI.added = v; else if (id === 'fList') UI.lists = tog(UI.lists);
   else if (id === 'fCountry') UI.countries = tog(UI.countries || []); else if (id === 'fOpen') UI.open = v === '1';
   renderPanel(); render();
 });
@@ -443,7 +445,7 @@ $('card').addEventListener('click', e => {
 });
 $('map').addEventListener('pointerdown', () => { AUTOCENTER = false; });   // 你一碰地圖就不再自動置中
 let mvT = null;
-map.on('moveend', () => { if (UI.inView) { clearTimeout(mvT); mvT = setTimeout(render, 250); } });
+map.on('moveend', () => { if (UI.scope === 'view') { clearTimeout(mvT); mvT = setTimeout(render, 250); } });
 
 /* ---------- 匯入 Google Takeout ---------- */
 function parseCSV(text) {

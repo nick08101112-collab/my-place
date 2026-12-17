@@ -57,8 +57,10 @@ button.pri,.fp-actions button.pri,#menu button.pri{background:var(--g);color:#ff
 #card .m{color:var(--mut);margin:4px 0}.card-actions{display:flex;gap:8px;margin-top:10px}
 .card-actions a{flex:1;text-align:center;text-decoration:none;border-radius:22px;padding:11px 6px;font-weight:600;background:#E5E7EB;color:var(--ink)}.card-actions a.go{background:var(--g);color:#fff}
 
-#btnLocate{position:fixed;right:12px;bottom:calc(var(--vis) + 14px);z-index:560;width:48px;height:48px;border-radius:50%;border:0;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.3);font-size:24px;color:var(--g);transition:bottom .25s cubic-bezier(.2,.8,.2,1)}
-#btnLocate.hide{display:none}
+#fab{position:fixed;right:12px;bottom:calc(var(--vis) + 14px);z-index:560;display:flex;flex-direction:column;gap:10px;transition:bottom .25s cubic-bezier(.2,.8,.2,1)}
+#fab button{width:48px;height:48px;border-radius:50%;border:0;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.3);font-size:23px;color:var(--g);padding:0}
+#btnStar{color:#9CA3AF!important}#btnStar.on{background:#F59E0B!important;color:#fff!important}
+#fab.hide{display:none}
 
 /* 地圖上的標記：圓形小圖示（emoji 表示種類），放大後顯示店名 */
 .mk{background:none;border:0}.mk span{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:#fff;border:3px solid #6B7280;font-size:17px;line-height:1;box-shadow:0 1px 5px rgba(0,0,0,.35)}
@@ -88,3 +90,4 @@ button.pri,.fp-actions button.pri,#menu button.pri{background:var(--g);color:#ff
 #toast[hidden]{display:none}
 .stars button.no{font-size:22px;filter:grayscale(1);opacity:.5}.stars button.no.on{filter:none;opacity:1}
 #syncBox input[type=text]{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:10px}
+.chip.scope{min-width:84px}
