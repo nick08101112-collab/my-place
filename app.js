@@ -231,8 +231,27 @@ function parseCSV(text) {
   if (cur !== '' || row.length) { row.push(cur); if (row.some(x => x !== '')) rows.push(row); }
   return rows;
 }
+/* Google 地點連結 !1s0xAAAA:0xBBBB 的 AAAA 是 S2 Cell ID（第 30 層），可以解出座標（誤差通常幾公尺） */
+const S2_IJ = [[0, 1, 3, 2], [0, 2, 3, 1], [3, 2, 0, 1], [3, 1, 0, 2]], S2_ORI = [1, 0, 0, 3];
+function s2ToLatLng(hex) {
+  const cid = BigInt('0x' + hex), face = Number(cid >> 61n);
+  if (face > 5 || cid === 0n) return null;
+  let tz = 0; while (((cid >> BigInt(tz)) & 1n) === 0n && tz < 64) tz++;
+  const level = 30 - Math.floor(tz / 2); let ori = face & 1, i = 0, j = 0;
+  for (let lv = 1; lv <= level; lv++) {
+    const q = Number((cid >> BigInt(61 - 2 * lv)) & 3n), ij = S2_IJ[ori][q];
+    i = i * 2 + (ij >> 1); j = j * 2 + (ij & 1); ori ^= S2_ORI[q];
+  }
+  const sh = 30 - level; i = i * 2 ** sh + 2 ** sh / 2; j = j * 2 ** sh + 2 ** sh / 2;
+  const uv = x => { const s = x / 2 ** 30; return s >= 0.5 ? (4 * s * s - 1) / 3 : (1 - 4 * (1 - s) ** 2) / 3; };
+  const u = uv(i), v = uv(j), xyz = [[1, u, v], [-u, 1, v], [-u, -v, 1], [-1, -v, -u], [v, -1, -u], [v, u, -1]][face];
+  const lat = Math.atan2(xyz[2], Math.hypot(xyz[0], xyz[1])) * 180 / Math.PI, lng = Math.atan2(xyz[1], xyz[0]) * 180 / Math.PI;
+  return isFinite(lat) && Math.abs(lat) <= 90 ? { lat, lng } : null;
+}
 function coordsFromUrl(u) {
   u = decodeURIComponent(String(u || ''));
+  const f = u.match(/!1s0x([0-9a-f]+):0x[0-9a-f]+/i);
+  if (f && !/!3d-?\d/.test(u)) { const c = s2ToLatLng(f[1]); if (c) return c; }
   let m = u.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/) || u.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || u.match(/[?&](?:q|ll|query|destination)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/);
   return m ? { lat: +m[1], lng: +m[2] } : null;
 }
