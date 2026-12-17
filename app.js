@@ -300,7 +300,7 @@ function add(acc, name, text) {
     acc.out.push(...r.out); acc.miss.push(...r.miss); acc.files.push(`${baseName(name)}：${r.out.length} 筆${r.miss.length ? '（另有 ' + r.miss.length + ' 筆沒有座標）' : ''}`);
   } catch (e) { acc.files.push(`${baseName(name)}：讀取失敗（${e.message}）`); }
 }
-function merge(incoming) {
+function merge(incoming, local) {
   const key = p => p.name.trim().toLowerCase() + '|' + p.lat.toFixed(4) + '|' + p.lng.toFixed(4);
   const by = new Map(PLACES.map(p => [key(p), p]));
   let added = 0;
@@ -310,7 +310,7 @@ function merge(incoming) {
     const k = key(p), ex = by.get(k);
     if (ex) { ex.lists = [...new Set([...(ex.lists || []), ...(p.lists || [])])]; ex.note = ex.note || p.note; ex.url = ex.url || p.url; return; }
     p.id = 'p' + (Math.abs([...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7))).toString(36);
-    p.cats = guessCats(p); by.set(k, p); added++;
+    p.cats = guessCats(p); p.local = !!local; by.set(k, p); added++;
   });
   PLACES = [...by.values()]; store.set('places:v1', PLACES);
   return added;
@@ -319,13 +319,13 @@ $('fileIn').addEventListener('change', async e => {
   const acc = { out: [], miss: [], files: [] };
   $('importMsg').textContent = '讀取中…';
   for (const f of e.target.files) await readFile(f, acc);
-  const added = merge(acc.out);
+  const added = merge(acc.out, true);
   $('importMsg').textContent = `新增 ${added} 個地點（重複的已合併）。\n` + acc.files.join('\n') +
     (acc.miss.length ? `\n\n有 ${acc.miss.length} 筆沒有座標（例如「Saved」CSV 只有名稱與連結），目前先不顯示；第二階段會用 Google Places 補座標。` : '');
   e.target.value = ''; render();
   if (PLACES.length && !ME) map.fitBounds(PLACES.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 15 });
 });
-$('btnWipe').onclick = () => { if (confirm('清除手機上的所有地點資料？（Google 地圖裡的不受影響）')) { PLACES = []; store.set('places:v1', []); SELECTED = null; render(); $('importMsg').textContent = ''; } };
+$('btnWipe').onclick = () => { if (confirm('清除手機上的所有地點資料？（Google 地圖裡的不受影響；同步的資料下次開啟會再下載）')) { PLACES = []; store.set('places:v1', []); store.set('sync:hash', ''); SELECTED = null; render(); $('importMsg').textContent = ''; } };
 $('btnDemo').onclick = () => {
   const d = (n, lat, lng, note, list, extra) => Object.assign({ name: n, lat, lng, note, address: '', url: '', lists: [list] }, extra || {});
   const open = (h1, h2) => ({ hours: { periods: [0, 1, 2, 3, 4, 5, 6].map(day => ({ open: { day, hour: h1, minute: 0 }, close: { day, hour: h2, minute: 0 } })) } });
@@ -340,9 +340,43 @@ $('btnDemo').onclick = () => {
   render(); map.fitBounds(PLACES.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 15 }); $('menu').hidden = true;
 };
 
+/* ---------- 自動同步：電腦把 Takeout 加密後放在網站的 data/places.bin；這裡下載、用密碼在手機上解密 ---------- */
+const enc = new TextEncoder();
+async function decryptPlaces(buf, pass) {
+  const b = new Uint8Array(buf);
+  if (b.length < 40 || String.fromCharCode(b[0], b[1], b[2]) !== 'MP1') throw new Error('資料格式不對');
+  const salt = b.slice(3, 19), iv = b.slice(19, 31), ct = b.slice(31);
+  const km = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+const hex = buf => [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
+async function trySync(manual) {
+  const info = $('syncInfo');
+  try {
+    const r = await fetch('data/places.bin', { cache: 'no-store' });
+    if (!r.ok) { info.textContent = '電腦端還沒有上傳同步資料。'; return; }
+    const buf = await r.arrayBuffer(), h = hex(await crypto.subtle.digest('SHA-256', buf));
+    if (!manual && h === store.get('sync:hash', '') && PLACES.some(p => !p.local)) { info.textContent = `已是最新（${PLACES.filter(p => !p.local).length} 個同步地點）。`; return; }
+    const pass = ($('syncPass').value || store.get('sync:pass', '')).trim().toLowerCase();
+    if (!pass) { info.textContent = '請輸入同步密碼（第一次需要，之後這支手機會記住）。'; $('menu').hidden = false; return; }
+    info.textContent = '解密中…';
+    let data;
+    try { data = await decryptPlaces(buf, pass); }
+    catch (e) { store.set('sync:pass', ''); info.textContent = '密碼不對，請再輸入一次。'; $('menu').hidden = false; return; }
+    PLACES = PLACES.filter(p => p.local); merge(data.places || [], false);
+    store.set('sync:hash', h); store.set('sync:pass', pass); $('syncPass').value = '';
+    info.textContent = `已同步 ${data.places.length} 個地點。`;
+    render(); if (!ME && PLACES.length) map.fitBounds(PLACES.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 15 });
+  } catch (e) { info.textContent = '同步失敗（可能沒有網路）：' + e.message; }
+}
+$('btnSync').onclick = () => trySync(true);
+
 /* ---------- 啟動 ---------- */
 PLACES.forEach(p => { if (!p.cats) p.cats = guessCats(p); });
 render();
 startGeo();
+trySync(false);
 setTimeout(() => { if (!ME && PLACES.length) map.fitBounds(PLACES.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 15 }); }, 3500);   // 沒有定位（或被拒絕）才縮放到全部地點
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('sw.js').catch(() => { });

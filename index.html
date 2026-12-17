@@ -48,6 +48,11 @@
   <div class="menu-card">
     <h3>我的地標</h3>
     <p id="menuInfo"></p>
+    <div id="syncBox"><b>自動同步（從電腦上傳的加密資料）</b>
+      <p id="syncInfo" class="hint"></p>
+      <input id="syncPass" type="password" placeholder="同步密碼 xxxx-xxxx-xxxx-xxxx" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button id="btnSync" class="pri">立即同步</button>
+    </div>
     <label class="filebtn">匯入 Google Takeout 檔案<input id="fileIn" type="file" multiple accept=".zip,.json,.geojson,.csv,.kml"></label>
     <p class="hint">支援 Takeout 的 zip，或裡面的 Saved Places.json、各清單的 CSV、My Maps 的 KML。資料只存在這支手機的瀏覽器裡，不會上傳。</p>
     <div id="importMsg"></div>

@@ -39,6 +39,7 @@ body.peek #btnLocate{bottom:calc(112px + 14px + env(safe-area-inset-bottom))}bod
 .pp a{flex:1;text-align:center;text-decoration:none;background:var(--g);color:#fff;border-radius:8px;padding:6px 4px;font-weight:600}.pp a.alt{background:#E5E7EB;color:var(--ink)}
 .me{width:16px;height:16px;border-radius:50%;background:#2563EB;border:3px solid #fff;box-shadow:0 0 0 2px rgba(37,99,235,.35)}
 #menu{position:fixed;inset:0;z-index:700;background:rgba(17,24,39,.45);display:flex;align-items:flex-end;justify-content:center}
+#syncBox{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}#syncBox input{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:8px}
 #menu[hidden],#filterPanel[hidden]{display:none}
 .menu-card{background:#fff;width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
 .menu-card h3{margin:0}.menu-card p{margin:0}.hint{color:var(--mut);font-size:12.5px}
