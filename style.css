@@ -128,3 +128,8 @@ details.adv>summary::after{content:"▸";float:right;color:var(--mut)}details.ad
 
 #seg button{white-space:nowrap;padding:0 2px;font-size:14.5px;min-width:0;display:flex;align-items:center;justify-content:center;gap:3px}
 #seg button small{font-size:11px;opacity:.65;font-weight:500}
+
+#seg{flex-wrap:nowrap;overflow:hidden}
+#seg button,#seg button small{white-space:nowrap;word-break:keep-all;flex:1 1 auto;flex-shrink:0}
+#seg button{padding:0 3px;gap:2px}
+#seg button small{flex:none;font-size:10.5px}
