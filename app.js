@@ -390,7 +390,7 @@ function closeCard() {
 /* ---------- 畫面 ---------- */
 function renderSeg() {
   const n = c => c === '全部' ? PLACES.length : PLACES.filter(p => catOf(p) === c).length;
-  $('seg').innerHTML = TOP_CATS.map(c => `<button data-cat="${c}" class="${UI.cat === c ? 'on' : ''}">${c} <small>${n(c)}</small></button>`).join('');
+  $('seg').innerHTML = TOP_CATS.filter(c => c === '全部' || c === UI.cat || n(c) > 0).map(c => `<button data-cat="${c}" class="${UI.cat === c ? 'on' : ''}">${c} <small>${n(c)}</small></button>`).join('');
 }
 function renderDist() {
   const m = MODES[UI.mode], on = (sc, t, pl) => UI.scope === sc && (sc !== 'time' || (UI.tm === t && !!UI.tplus === !!pl));

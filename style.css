@@ -125,3 +125,6 @@ details.adv>summary::after{content:"▸";float:right;color:var(--mut)}details.ad
 #fab button{display:flex;align-items:center;justify-content:center;color:#4B5563}
 #btnOpen.on{color:#fff}
 #dchips .chip.mode{display:inline-flex;align-items:center;gap:5px}
+
+#seg button{white-space:nowrap;padding:0 2px;font-size:14.5px;min-width:0;display:flex;align-items:center;justify-content:center;gap:3px}
+#seg button small{font-size:11px;opacity:.65;font-weight:500}
