@@ -134,6 +134,7 @@ details.adv>summary::after{content:"▸";float:right;color:var(--mut)}details.ad
 #seg button{padding:0 3px;gap:2px}
 #seg button small{flex:none;font-size:10.5px}
 
+.gs-row select{flex:1;min-width:0}.gs-chk{display:flex;align-items:center;gap:6px;flex:1;white-space:nowrap}
 .gs-foot{padding:14px;text-align:center}.gs-row{display:flex;gap:8px}.gs-row input{flex:1;min-width:0}
 #gs input,#gs select{font:inherit;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}
 .gsr{padding:10px 0;border-top:1px solid #F3F4F6;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}

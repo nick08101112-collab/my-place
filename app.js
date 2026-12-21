@@ -780,6 +780,12 @@ async function gsSearch() {
   if (!q) return gsMsg('請輸入店名或關鍵字');
   const c = map.getCenter(), r = +$('gsR').value, body = { textQuery: q, languageCode: 'zh-TW', pageSize: 20 };
   if (r > 0) body.locationBias = { circle: { center: { latitude: c.lat, longitude: c.lng }, radius: r } };
+  const T = $('gsT').value, S = +$('gsS').value, P = $('gsP').value;      // 篩選交給 Google 在伺服器端做：同樣 1 次請求，回來的 20 筆都符合條件
+  if (T) { body.includedType = T; body.strictTypeFiltering = true; }
+  if (S) body.minRating = S;
+  if (P) body.priceLevels = P.split(',');
+  if ($('gsO').checked) body.openNow = true;
+  ['gsT', 'gsS', 'gsP', 'gsR'].forEach(id => store.set('gs:' + id, $(id).value)); store.set('gs:gsO', $('gsO').checked);
   $('gsGo').disabled = true; gsMsg('搜尋中…'); $('gsRes').innerHTML = '';
   try {
     const res = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': GS_FIELDS }, body: JSON.stringify(body) });
@@ -853,6 +859,7 @@ $('btnGsClose').onclick = () => { $('gs').hidden = true; };
 $('gsGo').onclick = gsSearch;
 $('gsQ').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); gsSearch(); } });
 $('gsRes').addEventListener('click', e => { const b = e.target.closest('[data-gsadd]'); if (b) gsAdd(+b.dataset.gsadd, b); });
+['gsT', 'gsS', 'gsP', 'gsR'].forEach(id => { const v = store.get('gs:' + id, null); if (v != null) $(id).value = v; }); $('gsO').checked = store.get('gs:gsO', false);
 $('gsKey').value = GS.key(); $('gsTok').value = GS.tok();
 $('btnGsSave').onclick = () => { store.set('gs:key', $('gsKey').value.trim()); store.set('gs:token', $('gsTok').value.trim()); toast('已儲存'); if (store.get('custom:dirty', false)) pushCustom(); };
 $('showGs').onchange = e => { $('gsKey').type = $('gsTok').type = e.target.checked ? 'text' : 'password'; };
