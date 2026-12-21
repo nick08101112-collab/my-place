@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.Default.css">
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="stylesheet" href="style.css?v=31">
 <title>我的地標</title>
 </head>
 <body>
@@ -22,15 +22,13 @@
 
 <div id="top">
   <div id="topbar">
-    <div class="lft"><button id="btnMore" class="rb" aria-label="搜尋與設定">⋯</button><button id="btnGsTop" class="rb" aria-label="Google 地圖搜尋" title="Google 地圖搜尋"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button></div>
-    <button id="btnOpts" class="rb pill" aria-label="模式與分類"></button>
+    <button id="btnMore" class="rb" aria-label="設定">⋯</button>
+    <div class="rgt"><button id="btnOpts" class="rb pill" aria-label="模式與分類"></button><button id="btnSearch" class="rb" aria-label="搜尋" title="搜尋"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button></div>
   </div>
   <div id="searchbar" hidden>
-    <input id="q" type="search" placeholder="搜尋我存的地點：鰻魚飯、義大利餐廳、咖啡…" autocomplete="off" enterkeyhint="search">
-  </div>
-  <div id="toolrow" hidden>
-    <button id="btnFilter" aria-label="篩選">篩選<span id="fcount"></span></button>
-    <button id="btnMenu" aria-label="設定">設定</button>
+    <div class="sb-row"><input id="q" type="search" placeholder="搜尋我存的地點：鰻魚飯、義大利餐廳、咖啡…" autocomplete="off" enterkeyhint="search"><button id="btnFilter" aria-label="篩選">篩選<span id="fcount"></span></button></div>
+    <div id="qhint" hidden></div>
+    <button id="btnGsTop" class="gsgo">在 Google 地圖搜尋</button>
   </div>
   <div id="sugg" hidden></div>
   <div id="opts" hidden>
@@ -73,6 +71,7 @@
     <div id="gsRes"></div>
   </div>
 </div>
+<div id="openpop" hidden><div class="op-t">營業中的時間</div><div class="op-row"><button data-oa="now">現在</button><button data-oa="12">午餐 12:00</button><button data-oa="17">晚餐 17:00</button></div><div class="op-row"><select id="opSel" aria-label="自選整點"></select><button data-oa="off" class="off">關閉</button></div></div>
 <div id="toast" hidden></div>
 <div id="fab"><button id="btnOpen" aria-label="只看營業中" title="只看現在營業中的" hidden></button><button id="btnRand" aria-label="隨機抽一間" title="在目前的篩選裡隨機抽一間"></button><button id="btnLocate" aria-label="我的位置"></button></div>
 
@@ -80,7 +79,6 @@
   <div class="menu-card">
     <h3>我的地標</h3>
     <p id="menuInfo"></p>
-    <button id="btnGsOpen" class="pri">🔍 在 Google 地圖找新地點並加入</button>
     <div id="syncBox"><b>資料同步</b>
       <p id="syncInfo" class="hint"></p>
       <div id="passRow" hidden>
@@ -125,6 +123,6 @@
 <script src="vendor/leaflet.markercluster.js"></script>
 <script src="vendor/fuse.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>

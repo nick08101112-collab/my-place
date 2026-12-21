@@ -16,7 +16,7 @@ const clip = s => String(s == null ? '' : s).slice(0, MAX_TEXT);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let PLACES = store.get('places:v1', []);
-let UI = Object.assign({ mode: 'walk', tm: 10, tplus: false, q: '', cat: '全部', subs: [], scope: 'view', added: '', lists: [], countries: [], open: false, minStar: 0 }, store.get('ui:v2', {}));
+let UI = Object.assign({ mode: 'walk', tm: 10, tplus: false, q: '', cat: '全部', subs: [], scope: 'view', added: '', lists: [], countries: [], open: false }, store.get('ui:v2', {}));
 if (!['view', 'all', 'time'].includes(UI.scope)) UI.scope = 'view';
 if (!['walk', 'drive'].includes(UI.mode)) UI.mode = 'walk';
 /* 評分：0＝不推薦（只用來降權，抽籤不會抽到）、1＝普通（也不抽）、2、3＝喜歡。沒有評分(null)的店仍然會被抽到。
@@ -173,6 +173,8 @@ function searchIds(q) {
   SEARCH_CACHE = { q: q + '|' + PLACES.length, ids };
   return ids;
 }
+const openAt = () => { const d = new Date(); if (UI.openAt != null) d.setHours(UI.openAt, 0, 0, 0); return d; };      // 營業中：現在，或今天的某個整點
+const openLabel = () => UI.openAt != null ? `${String(UI.openAt).padStart(2, '0')}:00 營業中` : '營業中';
 function visible(noView) {
   const ref = ME || (window.map ? map.getCenter() : null);
   let out = PLACES.map(p => Object.assign({}, p, { d: ref ? dist(ref, p) : null }));
@@ -180,13 +182,12 @@ function visible(noView) {
   if (ids) out = out.filter(p => ids.has(p.id));
   if (UI.cat !== '全部') out = out.filter(p => catOf(p) === UI.cat);
   if (UI.subs.length) out = out.filter(subMatch);
-  if (UI.minStar) out = out.filter(p => (rating(p.id) || 0) >= UI.minStar);
   if (!noView && UI.scope === 'view' && window.map) { const b = map.getBounds(); out = out.filter(p => b.contains([p.lat, p.lng])); }
   else if (UI.scope === 'time') { const lim = timeLimit(); out = out.filter(p => p.d != null && (UI.tplus ? p.d > lim : p.d <= lim)); }
   if (UI.added) out = out.filter(p => { const m = monthsAgo(p.saved); return m != null && m <= ADDED[UI.added]; });
   if (UI.countries && UI.countries.length) out = out.filter(p => UI.countries.includes(p.cc));
   if (UI.lists.length) out = out.filter(p => (p.lists || []).some(l => UI.lists.includes(l)));
-  if (UI.open) out = out.filter(p => isOpenNow(p) === true);
+  if (UI.open) { const at = openAt(); out = out.filter(p => isOpenNow(p, at) === true); }
   return out.sort((a, b) => (a.d == null) - (b.d == null) || a.d - b.d);
 }
 
@@ -199,6 +200,7 @@ function applySheet(h, animate) {
   el.classList.toggle('drag', !animate);
   el.style.transform = `translateY(${full - h}px)`;
   document.documentElement.style.setProperty('--vis', Math.max(h, 0) + 'px');
+  if (animate) document.documentElement.style.setProperty('--cardmax', Math.max(h - 70, 120) + 'px');      // 拖動中不改（避免每一格都重排卡片）
   const isFull = h >= full - 2;
   el.classList.toggle('full', isFull);
   $('fab').classList.toggle('hide', isFull);
@@ -238,6 +240,21 @@ function setSheet(state) {
     setSheet(best);
   }
   ['grab', 'card', 'list'].forEach(id => { const el = $(id); el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); });
+  /* 全開時清單已捲到最上面，再往下拉就把面板收下去（像 Google 地圖），不用特地去抓上面的把手 */
+  (function () {
+    const list = $('list'); let t = null;
+    list.addEventListener('touchstart', e => { t = e.touches.length === 1 ? { y0: e.touches[0].clientY, h0: sheetH, on: false, last: e.touches[0].clientY, lt: performance.now(), v: 0, top: list.scrollTop <= 0 } : null; }, { passive: true });
+    list.addEventListener('touchmove', e => {
+      if (!t) return; const y = e.touches[0].clientY, dy = y - t.y0;
+      if (!t.on) { if (isFull() && t.top && list.scrollTop <= 0 && dy > 8) { t.on = true; t.y0 = y; t.h0 = sheetH; $('sheet').classList.add('drag'); } else return; }
+      e.preventDefault();
+      const now = performance.now(); t.v = (y - t.last) / Math.max(1, now - t.lt); t.last = y; t.lt = now;
+      const s = snaps(); applySheet(Math.max(s.peek - 40, Math.min(s.full, t.h0 - (y - t.y0))), false);
+    }, { passive: false });
+    const end = () => { if (!t || !t.on) { t = null; return; } const s = snaps(), target = sheetH - t.v * 180; t = null;
+      setSheet(Object.entries({ peek: s.peek, half: s.half, full: s.full }).sort((a, b) => Math.abs(a[1] - target) - Math.abs(b[1] - target))[0][0]); };
+    list.addEventListener('touchend', end); list.addEventListener('touchcancel', end);
+  })();
   window.addEventListener('resize', () => setSheet(sheetState));
 })();
 
@@ -418,7 +435,7 @@ function renderChips() {
   $('chips').innerHTML =
     (activeFilters() ? `<button class="chip clr" data-k="clear">✕ 清除</button>` : '') +
     gs.map(([t, , n]) => `<button class="chip${UI.subs.includes(t) ? ' on' : ''}" data-sub="${esc(t)}">${esc(t)}<small>${n}</small></button>`).join('');
-  const n = UI.lists.length + (UI.countries || []).length + (UI.open ? 1 : 0) + (UI.added ? 1 : 0) + UI.subs.length + (UI.minStar ? 1 : 0) + (UI.cat !== '全部' ? 1 : 0);
+  const n = UI.lists.length + (UI.countries || []).length + (UI.open ? 1 : 0) + (UI.added ? 1 : 0) + UI.subs.length + (UI.cat !== '全部' ? 1 : 0);
   $('fcount').textContent = n || '';
 }
 function renderPanel() {
@@ -456,28 +473,50 @@ function render() {
   if (SELECTED && !shown.some(x => x.id === SELECTED)) { const sp = PLACES.find(x => x.id === SELECTED); if (sp) shown.unshift(Object.assign({}, sp, { d: ME ? dist(ME, sp) : null })); }
   $('summary').innerHTML = `<span>${list.length} / ${PLACES.length} 個地點・${scopeLabel(UI.scope)}${ME ? '・依離你的距離' : '・依離地圖中心的距離'}</span><span>${list.length > 200 ? '只列出最近 200 筆' : ''}</span>`;
   $('list').innerHTML = (shown.length ? shown.map(listRow).join('') : emptyHtml(base.length)) + gsFoot();
+  renderQHint(base);
   $('menuInfo').textContent = `目前有 ${PLACES.length} 個地點${PLACES.length ? '、' + new Set(PLACES.flatMap(p => p.lists || [])).size + ' 個清單' : ''}。`;
   store.set('ui:v2', UI);
   if (AUTOCENTER && ME) centerOn(ME.lat, ME.lng, map.getZoom(), false);
 }
 let LAST_LIST = new Map();
+let RELAX = [];
+function applyRelax(i) { const r = RELAX[i]; if (!r) return; Object.assign(UI, r.ov); if (r.ov.cat) $('chips').scrollLeft = 0; render(); const l = visible(true); if (l.length) fitAll(l.slice(0, 25)); }
+function blockers() {       // 沒有結果時：逐一「拿掉某個條件」試試看，列出拿掉後會有幾間（例如搜牛肉麵但分類停在書店）
+  const cand = [];
+  if (UI.cat !== '全部') cand.push([`分類「${UI.cat}」`, { cat: '全部', subs: [] }]); else if (UI.subs.length) cand.push([`細項「${UI.subs.join('、')}」`, { subs: [] }]);
+  if (UI.open) cand.push([UI.openAt != null ? `只看 ${openLabel()}` : '只看營業中', { open: false, openAt: null }]);
+  if (UI.lists.length) cand.push(['清單篩選', { lists: [] }]);
+  if ((UI.countries || []).length) cand.push(['國家／地區', { countries: [] }]);
+  if (UI.added) cand.push(['加入時間', { added: '' }]);
+  if (UI.scope === 'time') cand.push(['距離限制', { scope: 'all' }]);
+  const saved = UI; RELAX = [];
+  cand.forEach(([label, ov]) => { UI = Object.assign({}, saved, ov); let n = 0; try { n = visible(true).length; } finally { UI = saved; } if (n) RELAX.push({ label, ov, n }); });
+  return RELAX;
+}
 function emptyHtml(elsewhere) {
   if (!PLACES.length) return '<div class="empty">還沒有資料。按右上角「⋯」輸入同步密碼、匯入 Google Takeout 檔案，或載入示範資料。</div>';
   const btn = (act, t) => `<button class="emp-btn" data-act="${act}">${t}</button>`;
   const filtered = activeFilters() > 0;
   if (UI.scope === 'view' && elsewhere) return `<div class="empty">這個地圖範圍裡沒有符合的地點，<br>但其他地方有 ${elsewhere} 個。<div class="emp-row">${btn('all', '看全部地區（' + elsewhere + '）')}${filtered ? btn('clear', '清除篩選') : ''}</div></div>`;
-  return `<div class="empty">沒有符合的地點。<div class="emp-row">${filtered ? btn('clear', '清除搜尋與篩選') : ''}${UI.scope !== 'all' ? btn('all', '看全部地區') : ''}</div></div>`;
+  const bl = blockers();
+  return `<div class="empty">${UI.q ? `找不到「${esc(UI.q)}」` : '沒有符合的地點'}${bl.length ? '，是被這些條件擋住的：' : '。'}${bl.length ? `<div class="emp-row">${bl.map((b, i) => btn('relax' + i, `拿掉${esc(b.label)}（${b.n} 間）`)).join('')}</div>` : ''}<div class="emp-row">${filtered ? btn('clear', '清除搜尋與篩選') : ''}${UI.scope !== 'all' ? btn('all', '看全部地區') : ''}</div></div>`;
 }
-const activeFilters = () => (UI.q ? 1 : 0) + (UI.open ? 1 : 0) + UI.subs.length + (UI.minStar ? 1 : 0) + (UI.added ? 1 : 0) + UI.lists.length + (UI.countries || []).length;
-function clearFilters() { UI = Object.assign(UI, { q: '', subs: [], added: '', lists: [], countries: [], open: false, minStar: 0 }); $('q').value = ''; }
+const activeFilters = () => (UI.q ? 1 : 0) + (UI.open ? 1 : 0) + UI.subs.length + (UI.added ? 1 : 0) + UI.lists.length + (UI.countries || []).length;
+function clearFilters() { UI = Object.assign(UI, { q: '', subs: [], added: '', lists: [], countries: [], open: false, openAt: null }); $('q').value = ''; }
 function renderOpenBtn(base) {
   const b = $('btnOpen'); if (!b) return;
   b.hidden = !hasHours(); b.classList.toggle('on', !!UI.open);
 }
 function renderTopBtns() {
   $('btnOpts').innerHTML = `${svg(UI.mode, 17)} ${MODES[UI.mode].name}・${UI.cat}`;
-  $('btnMore').classList.toggle('act', !$('searchbar').hidden || activeFilters() > 0);
+  $('btnSearch').classList.toggle('act', !$('searchbar').hidden || activeFilters() > 0);
 }
+function renderQHint(base) {
+  const h = $('qhint'), bl = !base.length && activeFilters() > 0 ? blockers() : [];
+  h.hidden = !bl.length;
+  if (bl.length) h.innerHTML = `${UI.q ? `「${esc(UI.q)}」` : '目前'}在這些條件下找不到：${bl.map((b, i) => `<button data-relax="${i}">拿掉${esc(b.label)}（${b.n} 間）</button>`).join('')}`;
+}
+$('qhint').addEventListener('click', e => { const b = e.target.closest('[data-relax]'); if (b) applyRelax(+b.dataset.relax); });
 let rT = null;
 const renderSoon = () => { clearTimeout(rT); rT = setTimeout(render, 120); };
 
@@ -498,11 +537,27 @@ function startGeo() {
 }
 $('btnOpen').innerHTML = svg('clock', 24); $('btnRand').innerHTML = svg('dice', 24); $('btnLocate').innerHTML = svg('locate', 24);
 $('btnRand').onclick = () => randomPick();
-$('btnOpen').onclick = () => { UI.open = !UI.open; render(); toast(UI.open ? `只顯示營業中的地點（共 ${visible(true).length} 間）` : '顯示全部（含休息中）'); };
+/* 營業中：第一次按＝現在營業中；之後跳出選項（午餐 12:00／晚餐 17:00／自選整點／關閉） */
+$('opSel').innerHTML = '<option value="">自選整點…</option>' + [...Array(24).keys()].map(h => `<option value="${h}">${String(h).padStart(2, '0')}:00</option>`).join('');
+function openPop(show) {
+  const pop = $('openpop'); pop.hidden = !show; if (!show) return;
+  const r = $('btnOpen').getBoundingClientRect(); pop.style.right = (window.innerWidth - r.left + 8) + 'px'; pop.style.top = Math.max(r.top - 4, 70) + 'px';
+  pop.querySelectorAll('[data-oa]').forEach(b => b.classList.toggle('on', UI.open && (b.dataset.oa === 'now' ? UI.openAt == null : +b.dataset.oa === UI.openAt)));
+  $('opSel').value = UI.open && UI.openAt != null && ![12, 17].includes(UI.openAt) ? String(UI.openAt) : '';
+}
+function setOpen(v) {         // v：'now'、整點數字、或 'off'
+  if (v === 'off') { UI.open = false; UI.openAt = null; } else { UI.open = true; UI.openAt = v === 'now' ? null : +v; }
+  render(); openPop(false);
+  toast(UI.open ? `只顯示${UI.openAt != null ? '今天 ' + openLabel().replace(' 營業中', '') + ' ' : ''}營業中的地點（共 ${visible(true).length} 間）` : '顯示全部（含休息中）');
+}
+$('btnOpen').onclick = () => { if (!UI.open) { setOpen('now'); openPop(true); } else openPop($('openpop').hidden); };
+$('openpop').addEventListener('click', e => { const b = e.target.closest('[data-oa]'); if (b) setOpen(b.dataset.oa); });
+$('opSel').onchange = e => { if (e.target.value !== '') setOpen(e.target.value); };
+document.addEventListener('pointerdown', e => { if (!$('openpop').hidden && !e.target.closest('#openpop, #btnOpen')) openPop(false); }, true);
 $('btnLocate').onclick = () => { if (ME) centerOn(ME.lat, ME.lng, 16, true); else startGeo(); };
 
 /* ---------- 事件 ---------- */
-$('q').value = UI.q; UI.minStar = 0;
+$('q').value = UI.q; delete UI.minStar;
 /* 搜尋建議：熱門餐點（從 Google 評論分析）、AI 關鍵字、料理類型；點一下就搜，按 Enter 會把地圖移到結果 */
 let TERMS = null;
 function buildTerms() {
@@ -546,13 +601,17 @@ $('q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefa
 $('sugg').addEventListener('pointerdown', e => e.preventDefault());       // 點建議時輸入框不要失去焦點（避免鍵盤收起來造成版面跳動）
 $('sugg').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; $('q').value = b.dataset.t; doSearch(); });
 $('q').addEventListener('search', () => { if (!$('q').value) { UI.q = ''; render(); showSugg(); } });   // 按輸入框的 ✕ 清除
-$('btnFilter').onclick = () => { renderPanel(); $('filterPanel').hidden = !$('filterPanel').hidden; };
+$('btnFilter').onclick = () => { renderPanel(); const f = $('filterPanel'); f.hidden = !f.hidden; f.style.top = ($('top').getBoundingClientRect().bottom + 6) + 'px'; };
 $('btnDone').onclick = () => { $('filterPanel').hidden = true; };
 $('btnClear').onclick = () => { UI.cat = '全部'; UI.scope = 'view'; clearFilters(); renderPanel(); render(); };
-$('btnMenu').onclick = () => { $('menu').hidden = false; };
-$('btnGsTop').onclick = () => { $('filterPanel').hidden = true; hideSugg(); gsOpen($('q').value.trim()); };
-$('btnMore').onclick = () => { const h = $('searchbar').hidden; $('searchbar').hidden = $('toolrow').hidden = !h; if (!h) { $('filterPanel').hidden = true; hideSugg(); } else $('opts').hidden = true; renderTopBtns(); };
-$('btnOpts').onclick = () => { $('opts').hidden = !$('opts').hidden; };
+const caretEnd = el => { const n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) { /* type=search 在少數瀏覽器不支援 */ } };
+[$('q'), $('gsQ')].forEach(el => { el.addEventListener('focus', () => { setTimeout(() => caretEnd(el), 0); setTimeout(() => caretEnd(el), 60); }); });      // 點進輸入框，游標先放在最後面，不用再拉到最後才能刪字
+function openSearch() { $('searchbar').hidden = false; $('opts').hidden = true; renderTopBtns(); $('q').focus(); }
+function closeSearch() { $('searchbar').hidden = true; $('filterPanel').hidden = true; $('q').blur(); hideSugg(); renderTopBtns(); }
+$('btnSearch').onclick = () => { if ($('searchbar').hidden) openSearch(); else closeSearch(); };
+$('btnGsTop').onclick = () => { const q = $('q').value.trim(); closeSearch(); gsOpen(q); };
+$('btnMore').onclick = () => { $('menu').hidden = false; };
+$('btnOpts').onclick = () => { $('opts').hidden = !$('opts').hidden; if (!$('opts').hidden) closeSearch(); };
 document.addEventListener('pointerdown', e => { if (!$('opts').hidden && !e.target.closest('#opts, #btnOpts')) $('opts').hidden = true; }, true);
 $('btnCloseMenu').onclick = () => { $('menu').hidden = true; };
 $('seg').addEventListener('click', e => {      // 點大類（不管是不是同一個）：只重設下面這個大類的小項；距離、營業中、★ 2 星以上、此區域保留
@@ -572,12 +631,12 @@ $('filterPanel').addEventListener('click', e => {
   const b = e.target.closest('button[data-v]'); if (!b) return;
   const id = b.parentElement.id, v = b.dataset.v, tog = (arr) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat(v);
   if (id === 'fMode') { setMode(v); if (UI.scope === 'time') { /* 保持時間篩選 */ } } else if (id === 'fDist') setDist(v); else if (id === 'fAdded') UI.added = v; else if (id === 'fList') UI.lists = tog(UI.lists);
-  else if (id === 'fCountry') UI.countries = tog(UI.countries || []); else if (id === 'fOpen') UI.open = v === '1';
+  else if (id === 'fCountry') UI.countries = tog(UI.countries || []); else if (id === 'fOpen') { UI.open = v === '1'; UI.openAt = null; }
   renderPanel(); render();
 });
 $('list').addEventListener('click', e => {
   const eb = e.target.closest('.emp-btn');
-  if (eb) { if (eb.dataset.act === 'gs') return gsOpen(UI.q); if (eb.dataset.act === 'clear') clearFilters(); else UI.scope = 'all'; render(); const l = visible(true); if (l.length) fitAll(l.slice(0, 25)); return; }
+  if (eb) { if (/^relax\d+$/.test(eb.dataset.act)) return applyRelax(+eb.dataset.act.slice(5)); if (eb.dataset.act === 'gs') return gsOpen(UI.q); if (eb.dataset.act === 'clear') clearFilters(); else UI.scope = 'all'; render(); const l = visible(true); if (l.length) fitAll(l.slice(0, 25)); return; }
   const el = e.target.closest('.pl'); if (!el) return;
   const p = LAST_LIST.get(el.dataset.id) || PLACES.find(x => x.id === el.dataset.id); if (p) select(p);
 });
@@ -593,7 +652,7 @@ $('card').addEventListener('click', e => {
   if (e.target.closest('[data-act="rm"]')) { const p = PLACES.find(x => x.id === SELECTED); if (p && p.gid) gsRemove(p); }
 });
 $('map').addEventListener('pointerdown', () => { AUTOCENTER = false; });
-map.on('click', () => { if (!$('card').hidden) closeCard(); if (document.activeElement === $('q')) $('q').blur(); hideSugg(); });   // 你一碰地圖就不再自動置中
+map.on('click', () => { if (!$('searchbar').hidden && !UI.q) closeSearch(); if (!$('card').hidden) closeCard(); if (document.activeElement === $('q')) $('q').blur(); hideSugg(); });   // 你一碰地圖就不再自動置中
 let mvT = null;
 map.on('moveend', () => { if (UI.scope === 'view' || (UI.scope === 'time' && !ME)) { clearTimeout(mvT); mvT = setTimeout(render, 250); } });
 
@@ -950,7 +1009,6 @@ async function pushCustom(retry = 0) {
   finally { CUSTOM_PUSHING = false; }
 }
 window.addEventListener('online', () => { if (store.get('custom:dirty', false)) pushCustom(); });
-$('btnGsOpen').onclick = () => gsOpen('');
 $('btnGsClose').onclick = () => { $('gs').hidden = true; };
 $('gs').addEventListener('pointerdown', e => { if (e.target === $('gs')) $('gs').hidden = true; });
 $('gsbarList').onclick = () => { $('gs').hidden = false; };
