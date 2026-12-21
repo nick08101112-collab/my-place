@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.Default.css">
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
 <title>我的地標</title>
 </head>
 <body>
@@ -27,7 +27,10 @@
   </div>
   <div id="searchbar" hidden>
     <input id="q" type="search" placeholder="搜尋我存的地點：鰻魚飯、義大利餐廳、咖啡…" autocomplete="off" enterkeyhint="search">
+  </div>
+  <div id="toolrow" hidden>
     <button id="btnFilter" aria-label="篩選">篩選<span id="fcount"></span></button>
+    <button id="btnGsTop" aria-label="Google 地圖搜尋">Google 搜尋</button>
     <button id="btnMenu" aria-label="設定">設定</button>
   </div>
   <div id="sugg" hidden></div>
@@ -60,7 +63,7 @@
     <div class="gs-row"><input id="gsQ" type="search" placeholder="店名或關鍵字，例如：鰻魚飯" autocomplete="off" enterkeyhint="search"><button id="gsGo" class="pri">搜尋</button></div>
     <details class="adv" id="gsFil"><summary>篩選：範圍、類型、評分、價位</summary>
       <div class="advbox">
-        <select id="gsR"><option value="1000">以地圖中心為準：1 公里內優先</option><option value="3000" selected>地圖中心 3 公里內優先</option><option value="10000">地圖中心 10 公里內優先</option><option value="0">不限範圍</option></select>
+        <select id="gsR"><option value="1000">只找地圖中心 1 公里內</option><option value="3000" selected>只找地圖中心 3 公里內</option><option value="10000">只找地圖中心 10 公里內</option><option value="0">不限範圍</option></select>
         <div class="gs-row"><select id="gsT"><option value="">類型：不限</option><option value="restaurant">餐廳</option><option value="cafe">咖啡</option><option value="bar">酒吧</option><option value="bakery">甜點／麵包</option><option value="book_store">書店</option><option value="tourist_attraction">景點</option><option value="lodging">住宿</option></select>
           <select id="gsS"><option value="0">評分：不限</option><option value="3.5">3.5 以上</option><option value="4">4.0 以上</option><option value="4.5">4.5 以上</option></select></div>
         <div class="gs-row"><select id="gsP"><option value="">價位：不限</option><option value="PRICE_LEVEL_INEXPENSIVE">$</option><option value="PRICE_LEVEL_INEXPENSIVE,PRICE_LEVEL_MODERATE">$～$$</option><option value="PRICE_LEVEL_MODERATE,PRICE_LEVEL_EXPENSIVE">$$～$$$</option><option value="PRICE_LEVEL_EXPENSIVE,PRICE_LEVEL_VERY_EXPENSIVE">$$$ 以上</option></select>
@@ -123,6 +126,6 @@
 <script src="vendor/leaflet.markercluster.js"></script>
 <script src="vendor/fuse.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
-<script src="app.js?v=27"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>
