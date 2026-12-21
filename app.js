@@ -205,6 +205,7 @@ function applySheet(h, animate) {
   const isFull = h >= full - 2;
   el.classList.toggle('full', isFull);
   $('fab').classList.toggle('hide', isFull);
+  if (typeof PICK !== 'undefined' && PICK) updatePickHint();
 }
 function setSheet(state) {
   sheetState = state; applySheet(snaps()[state], true);
@@ -320,20 +321,39 @@ function randomPick() {
   LAST_PICK = p.id; showPick(p, pool.length);
 }
 /* 抽到的店：用小卡片顯示，地圖不動（跳過去會把目前的搜尋範圍弄亂）；要看再按「在地圖看」 */
-let PICK = null;
+let PICK = null, pickMk = null;
+function areaOf(p) {         // 「信義區莊敬路」：從地址抓出區＋路（大概就好）；國外或抓不到就用地址前段
+  const a = String(p.address || ''); if (!a) return '';
+  const dm = a.match(/([^\s市縣區鄉鎮,，\d]{1,3}[區鄉鎮])/);
+  if (dm) { const rest = a.slice(a.indexOf(dm[1]) + dm[1].length).replace(/^[^\d\s,，]{1,4}[里村]/, ''), rm = rest.match(/^([^\d\s,，]{1,10}?(?:路|街|大道))/); return dm[1] + (rm ? rm[1] : ''); }
+  return (p.cc ? ccName(p.cc) + ' ' : '') + a.split(/[,，]/).slice(0, 2).join(' ').slice(0, 24);
+}
+const compass = (dx, dy) => ['北', '東北', '東', '東南', '南', '西南', '西', '西北'][Math.round(Math.atan2(dx, -dy) / (Math.PI / 4) + 8) % 8];
+function updatePickHint() {        // 地圖上亮一個閃爍的燈；如果它在目前畫面外，就在畫面邊緣放一個指向它的箭頭（地圖不用動）
+  const el = $('pickdir');
+  if (!PICK || $('pick').hidden) { el.hidden = true; if (pickMk) { map.removeLayer(pickMk); pickMk = null; } return; }
+  if (!pickMk) pickMk = L.marker([PICK.lat, PICK.lng], { icon: L.divIcon({ className: 'pickbeacon', html: '<i></i><i></i><b></b>', iconSize: [0, 0] }), interactive: false, zIndexOffset: 2000 }).addTo(map);
+  else pickMk.setLatLng([PICK.lat, PICK.lng]);
+  const W = window.innerWidth, top = $('pick').getBoundingClientRect().bottom + 10, bot = window.innerHeight - sheetH - 14, pt = map.latLngToContainerPoint([PICK.lat, PICK.lng]);
+  if (pt.x > 20 && pt.x < W - 20 && pt.y > top && pt.y < bot) { el.hidden = true; return; }
+  const cx = W / 2, cy = (top + bot) / 2, dx = pt.x - cx, dy = pt.y - cy, hw = W / 2 - 34, hh = Math.max((bot - top) / 2 - 20, 10), t = Math.min(hw / Math.max(Math.abs(dx), 1e-6), hh / Math.max(Math.abs(dy), 1e-6));
+  el.style.left = (cx + dx * t) + 'px'; el.style.top = (cy + dy * t) + 'px'; el.hidden = false;
+  el.innerHTML = `<svg viewBox="0 0 24 24" width="30" height="30" style="transform:rotate(${Math.atan2(dy, dx) * 180 / Math.PI}deg)"><path d="M3 12h14M12 5l7 7-7 7" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${compass(dx, dy)} ${fmtDist(dist(map.getCenter(), PICK))}</span>`;
+}
+map.on('move', updatePickHint);
 function showPick(p, n) {
   PICK = p; closeSearch(); $('opts').hidden = true;
   const o = todayHours(p), r = rating(p.id), tags = [...new Set(p.cats || [])].slice(0, 3);
   $('pick').innerHTML = `<div class="pk-h"><span class="pk-n">從 ${n} 間裡抽到</span><button data-pa="x" aria-label="關閉">✕</button></div>` +
-    `<div class="pk-t">${emojiOf(p)} ${esc(p.name)}</div>` +
+    `<div class="pk-t">${emojiOf(p)} ${esc(p.name)}</div>` + (areaOf(p) ? `<div class="pk-a">📍 ${esc(areaOf(p))}</div>` : '') +
     `<div class="pk-m">${tags.map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.grating ? `<span class="gr">⭐ ${p.grating}<small>(${p.gn || ''})</small></span>` : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${r != null ? `<span class="rt">${starStr(r)}</span>` : ''}${esc(fmtDist(p.d))}</div>` +
     (o ? `<div class="pk-m">${o}</div>` : '') + (p.dishes && p.dishes.length ? `<div class="pk-m dishes">${esc(p.dishes.slice(0, 3).join('、'))}</div>` : '') +
     `<div class="pk-b"><button data-pa="again">🎲 再抽</button><button data-pa="see">在地圖看</button><a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">導航</a></div>`;
-  $('pick').hidden = false;
+  $('pick').hidden = false; updatePickHint();
 }
 $('pick').addEventListener('click', e => {
   const b = e.target.closest('[data-pa]'); if (!b) return;
-  if (b.dataset.pa === 'x') { $('pick').hidden = true; PICK = null; } else if (b.dataset.pa === 'again') randomPick();
+  if (b.dataset.pa === 'x') { $('pick').hidden = true; PICK = null; updatePickHint(); } else if (b.dataset.pa === 'again') randomPick();
   else if (b.dataset.pa === 'see' && PICK) { const p = PICK; $('pick').hidden = true; select(p); }
 });
 
@@ -400,7 +420,7 @@ function showCard(p) {
   $('card').hidden = false;
 }
 function select(p, fly = true) {
-  $('pick').hidden = true;
+  if (!$('pick').hidden) { $('pick').hidden = true; PICK = null; updatePickHint(); }
   if (PK && PK.pid !== p.id) clearPk(); GS_SEL = null;
   const prev = SELECTED; SELECTED = p.id;
   [prev, p.id].forEach(id => { const m = markers.get(id), pp = PLACES.find(x => x.id === id); if (m && pp) { m.setIcon(markerIcon(pp)); m.setZIndexOffset(id === p.id ? 1000 : 0); } });

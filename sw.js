@@ -1,5 +1,5 @@
 /* 離線：App 本體（網頁、地圖程式庫）快取起來，沒有網路也能打開並搜尋已匯入的地點。地圖底圖磚塊只快取看過的（最多 400 張）。 */
-const SHELL = 'places-shell-v33', TILES = 'places-tiles-v1';
+const SHELL = 'places-shell-v34', TILES = 'places-tiles-v1';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/jszip.min.js', 'vendor/leaflet.markercluster.js', 'vendor/fuse.min.js', 'vendor/MarkerCluster.css', 'vendor/MarkerCluster.Default.css', 'vendor/images/marker-icon.png', 'vendor/images/marker-shadow.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
