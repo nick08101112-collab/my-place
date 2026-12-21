@@ -789,14 +789,18 @@ async function gsSearch() {
   $('gsGo').disabled = true; gsMsg('搜尋中…'); $('gsRes').innerHTML = '';
   try {
     const res = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': GS_FIELDS }, body: JSON.stringify(body) });
-    if (!res.ok) throw new Error(res.status === 403 || res.status === 400 ? 'Google 拒絕了（金鑰不對、沒開 Places API (New)，或網站限制不符）' : 'Google 回應 ' + res.status);
+    if (!res.ok) {
+      let why = ''; try { const j = await res.json(); why = ((j.error || {}).details || []).map(d => d.reason).filter(Boolean)[0] || (j.error || {}).status || ''; } catch (e) { /* 沒有內容 */ }
+      const hint = { API_KEY_HTTP_REFERRER_BLOCKED: '金鑰的「網站限制」不符：要填 https://nick08101112-collab.github.io/*', API_KEY_INVALID: '金鑰不對（少貼或多貼了字）', SERVICE_DISABLED: '這個專案沒有啟用 Places API (New)', API_KEY_SERVICE_BLOCKED: '金鑰的「API 限制」沒有勾 Places API (New)', RESOURCE_EXHAUSTED: '額度用完了' }[why];
+      throw new Error(`Google 回應 ${res.status}${why ? '（' + why + '）' : ''}${hint ? '：' + hint : ''}`);
+    }
     GS_RES = (await res.json()).places || [];
     gsMsg(GS_RES.length ? `找到 ${GS_RES.length} 間（以地圖中心 ${r ? '附近優先' : '不限範圍'}）` : '沒有找到，換個關鍵字或放寬範圍試試。');
     $('gsRes').innerHTML = GS_RES.map((g, i) => {
       const nm = (g.displayName || {}).text || '', d = dist({ lat: c.lat, lng: c.lng }, { lat: g.location.latitude, lng: g.location.longitude }), mine = PLACES.some(p => gsSame(g, p)), u = safeUrl(g.googleMapsUri);
       return `<div class="gsr"><div><div class="nm">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(nm)}</a>` : esc(nm)}</div><div class="ds">${esc((g.primaryTypeDisplayName || {}).text || '')}${g.rating ? '・⭐ ' + g.rating : ''}・${fmtDist(d)}${g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? '・已歇業／暫停' : ''}</div><div class="ds">${esc(g.formattedAddress || '')}</div></div>${mine ? '<span class="ok">已在我的地標</span>' : `<button data-gsadd="${i}">＋加入</button>`}</div>`;
     }).join('');
-  } catch (e) { gsMsg(e.message, 1); }
+  } catch (e) { gsMsg(e.name === 'TypeError' ? '連不上 Google（沒有網路，或金鑰設定有問題）：' + e.message : e.message, 1); }
   $('gsGo').disabled = false;
 }
 function gsToPlace(g) {
