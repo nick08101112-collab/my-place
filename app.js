@@ -341,17 +341,20 @@ function updatePickHint() {        // 地圖上亮一個閃爍的燈；如果它
   el.innerHTML = `<svg viewBox="0 0 24 24" width="30" height="30" style="transform:rotate(${Math.atan2(dy, dx) * 180 / Math.PI}deg)"><path d="M3 12h14M12 5l7 7-7 7" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${compass(dx, dy)} ${fmtDist(dist(map.getCenter(), PICK))}</span>`;
 }
 map.on('move', updatePickHint);
+const pickStars = id => `<button data-ps="0" class="no${rating(id) === 0 ? ' on' : ''}" aria-label="不推薦">🚫</button>${[1, 2, 3].map(k => `<button data-ps="${k}" class="${(rating(id) || 0) >= k ? 'on' : ''}" aria-label="${k} 星">★</button>`).join('')}`;
 function showPick(p, n) {
   PICK = p; closeSearch(); $('opts').hidden = true;
   const o = todayHours(p), r = rating(p.id), tags = [...new Set(p.cats || [])].slice(0, 3);
   $('pick').innerHTML = `<div class="pk-h"><span class="pk-n">從 ${n} 間裡抽到</span><button data-pa="x" aria-label="關閉">✕</button></div>` +
     `<div class="pk-t">${emojiOf(p)} ${esc(p.name)}</div>` + (areaOf(p) ? `<div class="pk-a">📍 ${esc(areaOf(p))}</div>` : '') +
-    `<div class="pk-m">${tags.map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.grating ? `<span class="gr">⭐ ${p.grating}<small>(${p.gn || ''})</small></span>` : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${r != null ? `<span class="rt">${starStr(r)}</span>` : ''}${esc(fmtDist(p.d))}</div>` +
+    `<div class="pk-m">${tags.map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.grating ? `<span class="gr">⭐ ${p.grating}<small>(${p.gn || ''})</small></span>` : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${esc(fmtDist(p.d))}</div>` +
     (o ? `<div class="pk-m">${o}</div>` : '') + (p.dishes && p.dishes.length ? `<div class="pk-m dishes">${esc(p.dishes.slice(0, 3).join('、'))}</div>` : '') +
+    `<div class="stars pk-s">${pickStars(p.id)}</div>` +
     `<div class="pk-b"><button data-pa="again">🎲 再抽</button><button data-pa="see">在地圖看</button><a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">導航</a></div>`;
   $('pick').hidden = false; updatePickHint();
 }
 $('pick').addEventListener('click', e => {
+  const st = e.target.closest('[data-ps]'); if (st && PICK) { setRate(PICK.id, +st.dataset.ps); $('pick').querySelector('.pk-s').innerHTML = pickStars(PICK.id); return; }
   const b = e.target.closest('[data-pa]'); if (!b) return;
   if (b.dataset.pa === 'x') { $('pick').hidden = true; PICK = null; updatePickHint(); } else if (b.dataset.pa === 'again') randomPick();
   else if (b.dataset.pa === 'see' && PICK) { const p = PICK; $('pick').hidden = true; select(p); }

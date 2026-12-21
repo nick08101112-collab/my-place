@@ -204,3 +204,4 @@ details.adv>summary::after{content:"▸";float:right;color:var(--mut)}details.ad
 .pickbeacon{pointer-events:none}.pickbeacon i{position:absolute;left:-28px;top:-28px;width:56px;height:56px;border-radius:50%;border:3px solid #F59E0B;opacity:0;animation:pkb 1.8s ease-out infinite}.pickbeacon i+i{animation-delay:.9s}
 .pickbeacon b{position:absolute;left:-8px;top:-8px;width:16px;height:16px;border-radius:50%;background:#F59E0B;border:3px solid #fff;box-shadow:0 0 8px rgba(245,158,11,.9)}
 @keyframes pkb{0%{transform:scale(.25);opacity:.95}100%{transform:scale(1.15);opacity:0}}
+#pick .stars{margin:6px 0 0}#pick .stars button{min-height:40px}
