@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://api.github.com https://places.googleapis.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.Default.css">
-<link rel="stylesheet" href="style.css?v=22">
+<link rel="stylesheet" href="style.css?v=23">
 <title>我的地標</title>
 </head>
 <body>
@@ -47,6 +47,16 @@
   <div id="list"></div>
 </div>
 
+<div id="gs" hidden>
+  <div class="menu-card">
+    <h3>在 Google 地圖找新地點</h3>
+    <div class="gs-row"><input id="gsQ" type="search" placeholder="店名或關鍵字，例如：鰻魚飯、某某咖啡" autocomplete="off" enterkeyhint="search"><button id="gsGo" class="pri">搜尋</button></div>
+    <select id="gsR"><option value="1000">以地圖中心為準：1 公里內優先</option><option value="3000" selected>地圖中心 3 公里內優先</option><option value="10000">地圖中心 10 公里內優先</option><option value="0">不限範圍</option></select>
+    <div id="gsMsg" class="hint"></div>
+    <div id="gsRes"></div>
+    <button id="btnGsClose" class="pri">完成</button>
+  </div>
+</div>
 <div id="toast" hidden></div>
 <div id="fab"><button id="btnOpen" aria-label="只看營業中" title="只看現在營業中的" hidden></button><button id="btnStar" aria-label="只看 2 星以上" title="只看我評 2 星以上的">★</button><button id="btnRand" aria-label="隨機抽一間" title="在目前的篩選裡隨機抽一間"></button><button id="btnLocate" aria-label="我的位置"></button></div>
 
@@ -54,6 +64,7 @@
   <div class="menu-card">
     <h3>我的地標</h3>
     <p id="menuInfo"></p>
+    <button id="btnGsOpen" class="pri">🔍 在 Google 地圖找新地點並加入</button>
     <div id="syncBox"><b>資料同步</b>
       <p id="syncInfo" class="hint"></p>
       <div id="passRow" hidden>
@@ -62,6 +73,15 @@
       </div>
       <button id="btnSync" class="pri">立即同步</button>
     </div>
+    <details class="adv"><summary>Google 搜尋與加入：金鑰設定</summary>
+      <div class="advbox">
+        <p class="hint">① Google 金鑰：Google Cloud 建一把「只限 Places API (New)、網站限制 nick08101112-collab.github.io」的金鑰。② GitHub 金鑰：只限 my-place 倉庫、Contents 讀寫。加入的地點會用同步密碼加密後送到電腦，電腦下次同步時併入。</p>
+        <input id="gsKey" type="password" placeholder="Google 金鑰（AIza…）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <input id="gsTok" type="password" placeholder="GitHub 金鑰（github_pat_…）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showGs"> 顯示金鑰</label>
+        <button id="btnGsSave" class="pri">儲存金鑰</button>
+      </div>
+    </details>
     <details class="adv"><summary>共用評分（和家人同一份）</summary>
       <div id="rateBox">
         <p id="rateInfo" class="hint">在 GitHub 建一個私人倉庫並建立只限那個倉庫的金鑰，貼在下面，評分就會自動同步。</p>
@@ -89,6 +109,6 @@
 <script src="vendor/leaflet.markercluster.js"></script>
 <script src="vendor/fuse.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
-<script src="app.js?v=22"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>

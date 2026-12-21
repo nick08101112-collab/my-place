@@ -360,7 +360,7 @@ function showCard(p) {
     (todayHours(p) ? `<div class="m">${todayHours(p)}</div>` : '') +
     (p.address ? `<div class="m">${esc(p.address)}</div>` : '') + (p.note ? `<div class="m">備註：${esc(p.note)}</div>` : '') +
     `<div class="stars"><button data-star="0" class="no${rating(p.id) === 0 ? ' on' : ''}" aria-label="不推薦" title="不推薦（抽籤不會抽到）">🚫</button>${[1, 2, 3].map(k => `<button data-star="${k}" class="${(rating(p.id) || 0) >= k ? 'on' : ''}" aria-label="${k} 星">★</button>`).join('')}<button class="again" data-act="rand">再抽一間</button></div>` +
-    `<div class="card-actions"><a class="go" href="${g}" target="_blank" rel="noopener">導航</a><a href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${safeUrl(p.url) ? `<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}</div>`;
+    `<div class="card-actions"><a class="go" href="${g}" target="_blank" rel="noopener">導航</a><a href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${safeUrl(p.url) ? `<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}${p.gid ? '<button class="rm" data-act="rm">移除</button>' : ''}</div>`;
   $('card').hidden = false;
 }
 function select(p, fly = true) {
@@ -453,7 +453,7 @@ function render() {
   const shown = list.slice(0, 200);
   if (SELECTED && !shown.some(x => x.id === SELECTED)) { const sp = PLACES.find(x => x.id === SELECTED); if (sp) shown.unshift(Object.assign({}, sp, { d: ME ? dist(ME, sp) : null })); }
   $('summary').innerHTML = `<span>${list.length} / ${PLACES.length} 個地點・${scopeLabel(UI.scope)}${ME ? '・依離你的距離' : '・依離地圖中心的距離'}</span><span>${list.length > 200 ? '只列出最近 200 筆' : ''}</span>`;
-  $('list').innerHTML = shown.length ? shown.map(listRow).join('') : emptyHtml(base.length);
+  $('list').innerHTML = (shown.length ? shown.map(listRow).join('') : emptyHtml(base.length)) + gsFoot();
   $('menuInfo').textContent = `目前有 ${PLACES.length} 個地點${PLACES.length ? '、' + new Set(PLACES.flatMap(p => p.lists || [])).size + ' 個清單' : ''}。`;
   store.set('ui:v2', UI);
   if (AUTOCENTER && ME) centerOn(ME.lat, ME.lng, map.getZoom(), false);
@@ -568,7 +568,7 @@ $('filterPanel').addEventListener('click', e => {
 });
 $('list').addEventListener('click', e => {
   const eb = e.target.closest('.emp-btn');
-  if (eb) { if (eb.dataset.act === 'clear') clearFilters(); else UI.scope = 'all'; render(); const l = visible(true); if (l.length) fitAll(l.slice(0, 25)); return; }
+  if (eb) { if (eb.dataset.act === 'gs') return gsOpen(UI.q); if (eb.dataset.act === 'clear') clearFilters(); else UI.scope = 'all'; render(); const l = visible(true); if (l.length) fitAll(l.slice(0, 25)); return; }
   const el = e.target.closest('.pl'); if (!el) return;
   const p = LAST_LIST.get(el.dataset.id) || PLACES.find(x => x.id === el.dataset.id); if (p) select(p);
 });
@@ -576,6 +576,7 @@ $('card').addEventListener('click', e => {
   if (e.target.closest('#cardX')) return closeCard();
   const st = e.target.closest('[data-star]'); if (st && SELECTED) return setRate(SELECTED, +st.dataset.star);
   if (e.target.closest('[data-act="rand"]')) randomPick();
+  if (e.target.closest('[data-act="rm"]')) { const p = PLACES.find(x => x.id === SELECTED); if (p && p.gid) gsRemove(p); }
 });
 $('map').addEventListener('pointerdown', () => { AUTOCENTER = false; });
 map.on('click', () => { if (!$('card').hidden) closeCard(); if (document.activeElement === $('q')) $('q').blur(); hideSugg(); });   // 你一碰地圖就不再自動置中
@@ -699,7 +700,7 @@ function merge(incoming, local) {
     if (!isFinite(p.lat) || !isFinite(p.lng) || Math.abs(p.lat) > 90 || Math.abs(p.lng) > 180) return;
     if (by.size >= MAX_PLACES) return;
     const k = key(p), ex = by.get(k);
-    if (ex) { ex.lists = [...new Set([...(ex.lists || []), ...(p.lists || [])])]; ex.note = ex.note || p.note; ex.url = ex.url || p.url; return; }
+    if (ex) { ex.lists = [...new Set([...(ex.lists || []), ...(p.lists || [])])]; ex.note = ex.note || p.note; ex.url = ex.url || p.url; if (ex.local && !local) { Object.assign(ex, p, { local: false }); ex.cats = deriveCats(ex); } return; }       // 電腦同步後，手機上自己加的／匯入的那筆換成電腦整理好的版本（含分類、營業時間）
     p.id = 'p' + (Math.abs([...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7))).toString(36);
     p.cats = deriveCats(p); p.local = !!local; by.set(k, p); added++;
   });
@@ -744,7 +745,7 @@ async function trySync(manual) {
     let data;
     try { data = await decryptPlaces(buf, pass); }
     catch (e) { store.set('sync:pass', ''); passRow(true); info.textContent = `密碼不對（你輸入了 ${pass.length} 個字元；正確的是 19 個，含 3 個減號）。請再輸入一次，或按下面的眼睛看清楚。`; $('menu').hidden = false; return; }
-    PLACES = PLACES.filter(p => p.local); merge(data.places || [], false);
+    PLACES = PLACES.filter(p => p.local); merge((data.places || []).filter(p => !p.gid || !REMOVED.includes(p.gid)), false);
     store.set('sync:hash', h); store.set('sync:pass', pass); $('syncPass').value = ''; passRow(false);
     info.textContent = `已同步 ${data.places.length} 個地點。`;
     render(); if (!ME && PLACES.length) fitAll(PLACES);
@@ -759,6 +760,104 @@ passRow(!store.get('sync:pass', ''));
 $('btnChangePass').onclick = () => { passRow(true); $('syncPass').focus(); };
 $('showPass').onchange = e => { $('syncPass').type = e.target.checked ? 'text' : 'password'; };
 
+/* ---------- 用 Google 地圖搜尋，沒有的地點直接加進我的地標（手機上操作） ----------
+   搜尋：手機直接呼叫 Google Places（金鑰存在這支手機，請設成只限 Places API＋這個網站）。
+   加入：存在手機，同時用同步密碼加密後送到 GitHub 的 data/custom.bin；電腦下次同步時併入 custom_places.json。 */
+const GS = { key: () => store.get('gs:key', ''), tok: () => store.get('gs:token', ''), repo: 'nick08101112-collab/my-place', path: 'data/custom.bin' };
+const GS_FIELDS = ['places.id', 'places.displayName', 'places.location', 'places.formattedAddress', 'places.addressComponents', 'places.regularOpeningHours', 'places.priceLevel',
+  'places.rating', 'places.userRatingCount', 'places.primaryTypeDisplayName', 'places.googleMapsUri', 'places.businessStatus'].join(',');
+let CUSTOM = store.get('custom:v1', []), REMOVED = store.get('custom:removed', []), GS_RES = [], CUSTOM_PUSHING = false;     // REMOVED：手機上移除過的 gid，要通知電腦也刪掉
+const gsMsg = (t, err) => { $('gsMsg').textContent = t; $('gsMsg').style.color = err ? '#B91C1C' : ''; };
+const gsKind = t => /咖啡|cafe/i.test(t) ? '咖啡' : /酒吧|酒館|bar$/i.test(t) ? '酒吧' : /書店/.test(t) ? '書店' : /甜點|麵包|烘焙|冰|飲料|茶/.test(t) ? '甜點' : /旅館|飯店|民宿|住宿/.test(t) ? '住宿'
+  : /公園|博物館|景點|寺|廟|夜市|步道|展覽|觀景|美術館|動物園/.test(t) ? '景點' : /餐廳|麵|飯|小吃|料理|食|火鍋|燒肉|壽司|早午餐/.test(t) ? '餐廳' : '';
+function gsOpen(q) { $('gsQ').value = q || ''; $('gs').hidden = false; $('menu').hidden = true; GS_RES = []; $('gsRes').innerHTML = ''; gsMsg(GS.key() ? '' : '還沒設定 Google 金鑰：到「⋯」→「Google 搜尋與加入：金鑰設定」貼上。', !GS.key()); if (q && GS.key()) gsSearch(); else $('gsQ').focus(); }
+const gsSame = (g, p) => { const la = g.location.latitude, ln = g.location.longitude; if (dist({ lat: la, lng: ln }, p) > 200) return false;
+  const a = ((g.displayName || {}).text || '').replace(/[\s\-－—·・,，（）()]/g, '').toLowerCase(), b = String(p.name || '').replace(/[\s\-－—·・,，（）()]/g, '').toLowerCase();
+  return !!a && !!b && (a.includes(b) || b.includes(a) || [...new Set(a)].filter(ch => b.includes(ch)).length >= 0.8 * new Set(a).size); };
+async function gsSearch() {
+  const q = $('gsQ').value.trim(), key = GS.key();
+  if (!key) return gsMsg('還沒設定 Google 金鑰：到「⋯」→「Google 搜尋與加入：金鑰設定」貼上。', 1);
+  if (!q) return gsMsg('請輸入店名或關鍵字');
+  const c = map.getCenter(), r = +$('gsR').value, body = { textQuery: q, languageCode: 'zh-TW', pageSize: 20 };
+  if (r > 0) body.locationBias = { circle: { center: { latitude: c.lat, longitude: c.lng }, radius: r } };
+  $('gsGo').disabled = true; gsMsg('搜尋中…'); $('gsRes').innerHTML = '';
+  try {
+    const res = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': GS_FIELDS }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(res.status === 403 || res.status === 400 ? 'Google 拒絕了（金鑰不對、沒開 Places API (New)，或網站限制不符）' : 'Google 回應 ' + res.status);
+    GS_RES = (await res.json()).places || [];
+    gsMsg(GS_RES.length ? `找到 ${GS_RES.length} 間（以地圖中心 ${r ? '附近優先' : '不限範圍'}）` : '沒有找到，換個關鍵字或放寬範圍試試。');
+    $('gsRes').innerHTML = GS_RES.map((g, i) => {
+      const nm = (g.displayName || {}).text || '', d = dist({ lat: c.lat, lng: c.lng }, { lat: g.location.latitude, lng: g.location.longitude }), mine = PLACES.some(p => gsSame(g, p)), u = safeUrl(g.googleMapsUri);
+      return `<div class="gsr"><div><div class="nm">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(nm)}</a>` : esc(nm)}</div><div class="ds">${esc((g.primaryTypeDisplayName || {}).text || '')}${g.rating ? '・⭐ ' + g.rating : ''}・${fmtDist(d)}${g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? '・已歇業／暫停' : ''}</div><div class="ds">${esc(g.formattedAddress || '')}</div></div>${mine ? '<span class="ok">已在我的地標</span>' : `<button data-gsadd="${i}">＋加入</button>`}</div>`;
+    }).join('');
+  } catch (e) { gsMsg(e.message, 1); }
+  $('gsGo').disabled = false;
+}
+function gsToPlace(g) {
+  const nm = (g.displayName || {}).text || '', typ = (g.primaryTypeDisplayName || {}).text || '', cc = ((g.addressComponents || []).find(c => (c.types || []).includes('country')) || {}).shortText || '';
+  const per = (g.regularOpeningHours || {}).periods, P = x => ({ day: x.day, hour: x.hour, minute: x.minute || 0 });
+  const p = { name: clip(nm), lat: g.location.latitude, lng: g.location.longitude, address: clip(g.formattedAddress), note: '', url: safeUrl(g.googleMapsUri), lists: ['Google 搜尋加入'], cc: String(cc).slice(0, 2).toUpperCase(),
+    saved: new Date().toISOString().slice(0, 10), gid: g.id, tags: typ ? [clip(typ, 40)] : [] };
+  const kind = gsKind(typ + ' ' + nm); if (kind) p.kind = kind;
+  if (per && per.length) p.hours = { periods: per.filter(x => x.open).map(x => Object.assign({ open: P(x.open) }, x.close ? { close: P(x.close) } : {})) };
+  if (g.rating != null) { p.grating = g.rating; p.gn = g.userRatingCount; }
+  const pr = { PRICE_LEVEL_INEXPENSIVE: '$', PRICE_LEVEL_MODERATE: '$$', PRICE_LEVEL_EXPENSIVE: '$$$', PRICE_LEVEL_VERY_EXPENSIVE: '$$$$' }[g.priceLevel]; if (pr) p.price = pr;
+  if (g.businessStatus === 'CLOSED_PERMANENTLY') p.closed = true;
+  return p;
+}
+function gsAdd(i, btn) {
+  const g = GS_RES[i]; if (!g) return;
+  const p = gsToPlace(g);
+  merge([Object.assign({}, p)], true);
+  CUSTOM = CUSTOM.filter(c => c.gid !== p.gid).concat([p]); REMOVED = REMOVED.filter(x => x !== p.gid); store.set('custom:v1', CUSTOM); store.set('custom:removed', REMOVED); store.set('custom:dirty', true);
+  btn.outerHTML = '<span class="ok">已加入 ✓</span>';
+  render(); toast(`已加入「${p.name}」`); pushCustom();
+}
+function gsRemove(p) {
+  if (!confirm(`把「${p.name}」從我的地標移除？`)) return;
+  PLACES = PLACES.filter(x => x.id !== p.id); CUSTOM = CUSTOM.filter(c => c.gid !== p.gid); REMOVED = [...new Set([...REMOVED, p.gid])];
+  store.set('places:v1', PLACES); store.set('custom:v1', CUSTOM); store.set('custom:removed', REMOVED); store.set('custom:dirty', true);
+  closeCard(); render(); toast(`已移除「${p.name}」`); pushCustom();
+}
+async function encryptJSON(obj, pass) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const km = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(obj)))), out = new Uint8Array(31 + ct.length);
+  out.set([77, 80, 49]); out.set(salt, 3); out.set(iv, 19); out.set(ct, 31); return out;      // 'MP1'＋salt＋iv＋密文，格式和 places.bin 一樣
+}
+const bytesB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+async function pushCustom(retry = 0) {
+  const tok = GS.tok(), pass = store.get('sync:pass', '');
+  if (!tok || !pass) { if (!retry) toast('已加入這支手機；沒設定 GitHub 金鑰，所以電腦不會收到'); return; }
+  if (CUSTOM_PUSHING && !retry) return; CUSTOM_PUSHING = true;
+  try {
+    const url = `https://api.github.com/repos/${GS.repo}/contents/${GS.path}`, H = { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + tok, 'X-GitHub-Api-Version': '2022-11-28' };
+    const g = await fetch(url, { headers: H, cache: 'no-store' });
+    if (g.status === 401 || g.status === 403) throw new Error('GitHub 金鑰不對或沒有權限');
+    let sha = null, remote = [], rrem = [];
+    if (g.ok) { const j = await g.json(); sha = j.sha; try { const d = await decryptPlaces(Uint8Array.from(atob(String(j.content).replace(/\s/g, '')), c => c.charCodeAt(0)), pass); remote = d.places || []; rrem = d.removed || []; } catch (e) { remote = []; } }
+    const mine = new Set(CUSTOM.map(c => c.gid)), gone = [...new Set([...REMOVED, ...rrem])].filter(x => !mine.has(x));     // 手機上又加回來的不算移除
+    const m = new Map(); remote.concat(CUSTOM).forEach(c => { if (!gone.includes(c.gid)) m.set(c.gid || c.name + c.lat, c); });
+    const body = { message: 'custom places', content: bytesB64(await encryptJSON({ v: 1, places: [...m.values()], removed: gone }, pass)) }; if (sha) body.sha = sha;
+    const r = await fetch(url, { method: 'PUT', headers: H, body: JSON.stringify(body) });
+    if ((r.status === 409 || r.status === 422) && retry < 3) { CUSTOM_PUSHING = false; return pushCustom(retry + 1); }
+    if (!r.ok) throw new Error('上傳失敗 ' + r.status);
+    store.set('custom:dirty', false); toast('已送到電腦，下次同步會併入');
+  } catch (e) { toast('送到電腦失敗，之後會自動再試：' + e.message); }
+  finally { CUSTOM_PUSHING = false; }
+}
+window.addEventListener('online', () => { if (store.get('custom:dirty', false)) pushCustom(); });
+$('btnGsOpen').onclick = () => gsOpen('');
+$('btnGsClose').onclick = () => { $('gs').hidden = true; };
+$('gsGo').onclick = gsSearch;
+$('gsQ').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); gsSearch(); } });
+$('gsRes').addEventListener('click', e => { const b = e.target.closest('[data-gsadd]'); if (b) gsAdd(+b.dataset.gsadd, b); });
+$('gsKey').value = GS.key(); $('gsTok').value = GS.tok();
+$('btnGsSave').onclick = () => { store.set('gs:key', $('gsKey').value.trim()); store.set('gs:token', $('gsTok').value.trim()); toast('已儲存'); if (store.get('custom:dirty', false)) pushCustom(); };
+$('showGs').onchange = e => { $('gsKey').type = $('gsTok').type = e.target.checked ? 'text' : 'password'; };
+function gsFoot() { return UI.q ? `<div class="gs-foot"><button class="emp-btn" data-act="gs">🔍 在 Google 地圖搜尋「${esc(UI.q)}」</button></div>` : ''; }
+
 /* ---------- 啟動 ---------- */
 PLACES = PLACES.filter(p => !p.unnamed);
 PLACES.forEach(p => { p.cats = deriveCats(p); });
@@ -767,5 +866,6 @@ render();
 syncRatings(false);
 startGeo();
 trySync(false);
+if (store.get('custom:dirty', false)) pushCustom();
 setTimeout(() => { if (!ME && PLACES.length) fitAll(PLACES); }, 3500);   // 沒有定位（或被拒絕）才縮放到全部地點
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('sw.js').catch(() => { });

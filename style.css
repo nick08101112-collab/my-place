@@ -23,15 +23,15 @@ button{font:inherit;color:inherit;touch-action:manipulation}
 
 /* 篩選面板 */
 #filterPanel{position:fixed;top:calc(env(safe-area-inset-top) + 62px);left:10px;right:10px;z-index:600;background:#fff;border-radius:18px;padding:12px;box-shadow:0 6px 28px rgba(0,0,0,.3);max-height:72vh;overflow:auto}
-#filterPanel[hidden],#menu[hidden],#card[hidden]{display:none}
+#filterPanel[hidden],#menu[hidden],#gs[hidden],#card[hidden]{display:none}
 details.fp{border-bottom:1px solid #F3F4F6;padding:8px 0}details.fp>summary{cursor:pointer;font-weight:600;list-style:none;padding:6px 0;min-height:36px}
 details.fp>summary::after{content:"▸";float:right;color:var(--mut)}details.fp[open]>summary::after{content:"▾"}details.fp>.seg{margin-top:8px}
 .seg{display:flex;gap:8px;overflow-x:auto}.seg.wrap{flex-wrap:wrap}
 .seg button{flex:none;border:1px solid var(--line);background:#fff;border-radius:20px;height:38px;padding:0 14px}
 .seg button.on{background:var(--g);border-color:var(--g);color:#fff}.seg button:disabled{opacity:.45}
 .fp-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
-.fp-actions button,#menu button,.filebtn{border-radius:12px;padding:11px 16px;font:inherit;border:1px solid var(--line);background:#fff}
-button.pri,.fp-actions button.pri,#menu button.pri{background:var(--g);color:#fff;border:0}
+.fp-actions button,#menu button,#gs button,.filebtn{border-radius:12px;padding:11px 16px;font:inherit;border:1px solid var(--line);background:#fff}
+button.pri,.fp-actions button.pri,#menu button.pri,#gs button.pri{background:var(--g);color:#fff;border:0}
 .hint{color:var(--mut);font-size:12.5px;margin:6px 0 0}
 
 /* 下方面板：像 Google 地圖一樣跟著手指滑、放開後吸附到三個高度 */
@@ -55,7 +55,7 @@ button.pri,.fp-actions button.pri,#menu button.pri{background:var(--g);color:#ff
 #card{flex:none;padding:2px 16px 10px;border-bottom:1px solid var(--line)}
 #card .t{font-size:19px;font-weight:700;line-height:1.3}#card .x{float:right;border:0;background:#F3F4F6;border-radius:50%;width:34px;height:34px;font-size:16px}
 #card .m{color:var(--mut);margin:4px 0}.card-actions{display:flex;gap:8px;margin-top:10px}
-.card-actions a{flex:1;text-align:center;text-decoration:none;border-radius:22px;padding:11px 6px;font-weight:600;background:#E5E7EB;color:var(--ink)}.card-actions a.go{background:var(--g);color:#fff}
+.card-actions a{flex:1;text-align:center;text-decoration:none;border-radius:22px;padding:11px 6px;font-weight:600;background:#E5E7EB;color:var(--ink)}.card-actions a.go{background:var(--g);color:#fff}.card-actions button.rm{border:0;border-radius:22px;padding:11px 14px;font:inherit;font-weight:600;background:#FEE2E2;color:#B91C1C}
 
 #fab{position:fixed;right:12px;bottom:calc(var(--vis) + 14px);z-index:560;display:flex;flex-direction:column;gap:10px;transition:bottom .25s cubic-bezier(.2,.8,.2,1)}
 #fab button{width:48px;height:48px;border-radius:50%;border:0;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.3);font-size:23px;color:var(--g);padding:0}
@@ -72,7 +72,7 @@ button.pri,.fp-actions button.pri,#menu button.pri{background:var(--g);color:#ff
 .marker-cluster-small div,.marker-cluster-medium div,.marker-cluster-large div{background-color:rgba(15,123,108,.85);color:#fff;font-weight:700}
 
 /* 設定選單 */
-#menu{position:fixed;inset:0;z-index:700;background:rgba(17,24,39,.45);display:flex;align-items:flex-end;justify-content:center}
+#menu,#gs{position:fixed;inset:0;z-index:700;background:rgba(17,24,39,.45);display:flex;align-items:flex-end;justify-content:center}
 .menu-card{background:#fff;width:100%;max-width:520px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
 .menu-card h3{margin:0}.menu-card p{margin:0}
 .filebtn{position:relative;text-align:center;background:var(--g)!important;color:#fff;font-weight:600;overflow:hidden}
@@ -133,3 +133,9 @@ details.adv>summary::after{content:"▸";float:right;color:var(--mut)}details.ad
 #seg button,#seg button small{white-space:nowrap;word-break:keep-all;flex:1 1 auto;flex-shrink:0}
 #seg button{padding:0 3px;gap:2px}
 #seg button small{flex:none;font-size:10.5px}
+
+.gs-foot{padding:14px;text-align:center}.gs-row{display:flex;gap:8px}.gs-row input{flex:1;min-width:0}
+#gs input,#gs select{font:inherit;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}
+.gsr{padding:10px 0;border-top:1px solid #F3F4F6;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
+.gsr .nm{font-weight:600}.gsr .nm a{color:inherit;text-decoration:none}.gsr .ds{color:var(--mut);font-size:12.5px}
+.gsr button{padding:8px 12px!important;border-radius:20px!important}.gsr .ok{color:var(--g);font-weight:600;font-size:13px}
