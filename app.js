@@ -792,13 +792,15 @@ async function gsHttpError(res) {
 /* Google 搜尋結果、停車場：各自一層標記（不進聚合） */
 const gsLayer = L.layerGroup().addTo(map), pkLayer = L.layerGroup().addTo(map);
 let GS_SEL = null, PK = null;
+const gsKindOf = g => gsKind(((g.primaryTypeDisplayName || {}).text || '') + ' ' + ((g.displayName || {}).text || '')) || '其他';
 const gsPt = i => { const g = GS_RES[i]; return g ? { id: 'gs:' + g.id, lat: g.location.latitude, lng: g.location.longitude } : null; };
 const pkIcon = (cls, t) => L.divIcon({ className: 'mk ' + cls, html: `<span>${t}</span>`, iconSize: [40, 40], iconAnchor: [20, 20] });
 function drawGs() {
   gsLayer.clearLayers();
   GS_RES.forEach((g, i) => {
     const mine = PLACES.find(p => gsSame(g, p)), nm = (g.displayName || {}).text || '';
-    const m = L.marker([g.location.latitude, g.location.longitude], { icon: pkIcon('gsm' + (mine ? ' mine' : ''), mine ? '✓' : '＋'), keyboard: false, zIndexOffset: 500 });
+    const k = gsKindOf(g), col = COLOR[k];      // 同樣的低彩度類別圖示；新地點＝虛線圈＋右上小「＋」，已在我的地標＝實線圈＋小「✓」
+    const m = L.marker([g.location.latitude, g.location.longitude], { icon: L.divIcon({ className: 'mk gsm' + (mine ? ' mine' : ''), html: `<span style="border-color:${col}">${svg(k, 18, col)}</span><i style="background:${col}">${mine ? '✓' : '+'}</i>`, iconSize: [40, 40], iconAnchor: [20, 20] }), keyboard: false, zIndexOffset: 500 });
     m.bindTooltip(esc(shortName(nm)), { permanent: true, direction: 'bottom', offset: [0, 14], className: 'lbl' });
     m.on('click', () => mine ? select(mine, false) : showGsCard(i)); m.addTo(gsLayer);
   });
@@ -815,7 +817,7 @@ function showGsCard(i) {
   if (PK && PK.pid !== pt.id) clearPk();
   if (SELECTED) { const prev = SELECTED; SELECTED = null; const m = markers.get(prev), pp = PLACES.find(x => x.id === prev); if (m && pp) m.setIcon(markerIcon(pp)); }
   GS_SEL = i;
-  $('card').innerHTML = `<button class="x" id="cardX" aria-label="關閉">✕</button><div class="t">📍 ${esc(nm)}</div>` +
+  $('card').innerHTML = `<button class="x" id="cardX" aria-label="關閉">✕</button><div class="t"><span class="ki">${svg(gsKindOf(g), 17, COLOR[gsKindOf(g)])}</span> ${esc(nm)}</div>` +
     `<div class="m">${typ ? `<span class="tag">${esc(typ)}</span>` : ''}${g.rating ? `<span class="gr">⭐ ${g.rating}<small>(${g.userRatingCount || ''})</small></span>` : ''}${esc(fmtDist(d))}${g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? '・已歇業／暫停' : ''}</div>` +
     (todayHours(gsToPlace(g)) ? `<div class="m">${todayHours(gsToPlace(g))}</div>` : '') + (g.formattedAddress ? `<div class="m">${esc(g.formattedAddress)}</div>` : '') +
     `<div class="card-actions"><button class="go" data-gsadd="${i}">＋ 加入</button><a href="https://www.google.com/maps/dir/?api=1&destination=${pt.lat},${pt.lng}" target="_blank" rel="noopener">導航</a><button data-act="pk">🅿️ 停車場</button>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}</div>` + pkHtml(pt.id);
@@ -866,7 +868,7 @@ async function gsSearch() {
     gsMsg(GS_RES.length ? `找到 ${GS_RES.length} 間（以地圖中心 ${r ? '附近優先' : '不限範圍'}）` : '沒有找到，換個關鍵字或放寬範圍試試。');
     $('gsRes').innerHTML = GS_RES.map((g, i) => {
       const nm = (g.displayName || {}).text || '', d = dist({ lat: c.lat, lng: c.lng }, { lat: g.location.latitude, lng: g.location.longitude }), mine = PLACES.some(p => gsSame(g, p));
-      return `<div class="gsr" data-gsi="${i}"><div><div class="nm">${esc(nm)}</div><div class="ds">${esc((g.primaryTypeDisplayName || {}).text || '')}${g.rating ? '・⭐ ' + g.rating : ''}・${fmtDist(d)}${g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? '・已歇業／暫停' : ''}</div><div class="ds">${esc(g.formattedAddress || '')}</div></div>${mine ? '<span class="ok">已在我的地標</span>' : `<button data-gsadd="${i}">＋加入</button>`}</div>`;
+      return `<div class="gsr" data-gsi="${i}"><div><div class="nm"><span class="ki">${svg(gsKindOf(g), 17, COLOR[gsKindOf(g)])}</span> ${esc(nm)}</div><div class="ds">${esc((g.primaryTypeDisplayName || {}).text || '')}${g.rating ? '・⭐ ' + g.rating : ''}・${fmtDist(d)}${g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? '・已歇業／暫停' : ''}</div><div class="ds">${esc(g.formattedAddress || '')}</div></div>${mine ? '<span class="ok">已在我的地標</span>' : `<button data-gsadd="${i}">＋加入</button>`}</div>`;
     }).join('');
     if (GS_RES.length) { $('gs').hidden = true; drawGs(); gsShowBar(); fitGs(); }      // 結果直接標在地圖上；清單用上方的「清單」鈕再打開
   } catch (e) { gsMsg(e.name === 'TypeError' ? '連不上 Google（沒有網路，或金鑰設定有問題）：' + e.message : e.message, 1); }
