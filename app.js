@@ -244,7 +244,6 @@ function setSheet(state) {
 const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([25.04, 121.55], 13);
 window.map = map;
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
-L.control.zoom({ position: 'topright' }).addTo(map);
 const cluster = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 44, disableClusteringAtZoom: 17, spiderfyOnMaxZoom: true, chunkedLoading: true }).addTo(map);
 let meMarker = null, meCircle = null, markers = new Map();
 const syncZoomClass = () => $('map').classList.toggle('z16', map.getZoom() >= 16);
@@ -352,7 +351,7 @@ function todayHours(p, now = new Date()) {
   return tag + '・' + (today.length ? '今天 ' + today.join('、') : '今天沒有營業');
 }
 function showCard(p) {
-  const g = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, a = `https://maps.apple.com/?daddr=${p.lat},${p.lng}&dirflg=d`;
+  const g = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`;
   const meta = [fmtDist(p.d), p.cc ? ccName(p.cc) : '', (p.lists || []).join('、'), agoLabel(p.saved)].filter(Boolean).join(' · ');
   $('card').innerHTML = `<button class="x" id="cardX" aria-label="關閉">✕</button><div class="t">${emojiOf(p)} ${esc(p.name)}</div>` +
     `<div class="m">${(p.cats || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.grating ? `<span class="gr">⭐ ${p.grating}<small>(${p.gn || ''})</small></span>` : ''}${p.closed ? '<span class="tag" style="background:#FEE2E2;color:#B91C1C">已歇業</span>' : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${esc(meta)}</div>` +
@@ -360,10 +359,11 @@ function showCard(p) {
     (todayHours(p) ? `<div class="m">${todayHours(p)}</div>` : '') +
     (p.address ? `<div class="m">${esc(p.address)}</div>` : '') + (p.note ? `<div class="m">備註：${esc(p.note)}</div>` : '') +
     `<div class="stars"><button data-star="0" class="no${rating(p.id) === 0 ? ' on' : ''}" aria-label="不推薦" title="不推薦（抽籤不會抽到）">🚫</button>${[1, 2, 3].map(k => `<button data-star="${k}" class="${(rating(p.id) || 0) >= k ? 'on' : ''}" aria-label="${k} 星">★</button>`).join('')}<button class="again" data-act="rand">再抽一間</button></div>` +
-    `<div class="card-actions"><a class="go" href="${g}" target="_blank" rel="noopener">導航</a><a href="${a}" target="_blank" rel="noopener">Apple 地圖</a>${safeUrl(p.url) ? `<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}${p.gid ? '<button class="rm" data-act="rm">移除</button>' : ''}</div>`;
+    `<div class="card-actions"><a class="go" href="${g}" target="_blank" rel="noopener">導航</a><button data-act="pk">🅿️ 停車場</button>${safeUrl(p.url) ? `<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}${p.gid ? '<button class="rm" data-act="rm">移除</button>' : ''}</div>` + pkHtml(p.id);
   $('card').hidden = false;
 }
 function select(p, fly = true) {
+  if (PK && PK.pid !== p.id) clearPk(); GS_SEL = null;
   const prev = SELECTED; SELECTED = p.id;
   [prev, p.id].forEach(id => { const m = markers.get(id), pp = PLACES.find(x => x.id === id); if (m && pp) { m.setIcon(markerIcon(pp)); m.setZIndexOffset(id === p.id ? 1000 : 0); } });
   showCard(Object.assign({}, p, { d: p.d != null ? p.d : (ME ? dist(ME, p) : null) }));
@@ -382,6 +382,7 @@ function select(p, fly = true) {
   L_.scrollTop = Math.max(0, row.offsetTop - 4);   // 清單捲到被選的那一列
 }
 function closeCard() {
+  clearPk(); GS_SEL = null;
   const prev = SELECTED; SELECTED = null; $('card').hidden = true;
   const m = markers.get(prev), pp = PLACES.find(x => x.id === prev); if (m && pp) m.setIcon(markerIcon(pp));
   setSheet('half');
@@ -415,7 +416,6 @@ function renderChips() {
   $('chips').innerHTML =
     (activeFilters() ? `<button class="chip clr" data-k="clear">✕ 清除</button>` : '') +
     gs.map(([t, , n]) => `<button class="chip${UI.subs.includes(t) ? ' on' : ''}" data-sub="${esc(t)}">${esc(t)}<small>${n}</small></button>`).join('');
-  $('btnStar').classList.toggle('on', !!UI.minStar);
   const n = UI.lists.length + (UI.countries || []).length + (UI.open ? 1 : 0) + (UI.added ? 1 : 0) + UI.subs.length + (UI.minStar ? 1 : 0) + (UI.cat !== '全部' ? 1 : 0);
   $('fcount').textContent = n || '';
 }
@@ -448,7 +448,7 @@ function render() {
   const list = UI.scope === 'view' ? (b => base.filter(p => b.contains([p.lat, p.lng])))(map.getBounds()) : base;   // 清單只列「目前地圖範圍內」
   LAST_LIST = new Map(list.map(p => [p.id, p]));
   drawMarkers(base);
-  renderSeg(); renderChips(); renderOpenBtn(base);
+  renderSeg(); renderChips(); renderOpenBtn(base); renderTopBtns();
   $('q').placeholder = UI.scope === 'view' ? '在目前地圖範圍內搜尋…' : '搜尋我存的地點：鰻魚飯、義大利餐廳、咖啡…';
   const shown = list.slice(0, 200);
   if (SELECTED && !shown.some(x => x.id === SELECTED)) { const sp = PLACES.find(x => x.id === SELECTED); if (sp) shown.unshift(Object.assign({}, sp, { d: ME ? dist(ME, sp) : null })); }
@@ -472,6 +472,10 @@ function renderOpenBtn(base) {
   const b = $('btnOpen'); if (!b) return;
   b.hidden = !hasHours(); b.classList.toggle('on', !!UI.open);
 }
+function renderTopBtns() {
+  $('btnOpts').innerHTML = `${svg(UI.mode, 17)} ${MODES[UI.mode].name}・${UI.cat}`;
+  $('btnMore').classList.toggle('act', !$('searchbar').hidden || activeFilters() > 0);
+}
 let rT = null;
 const renderSoon = () => { clearTimeout(rT); rT = setTimeout(render, 120); };
 
@@ -493,11 +497,10 @@ function startGeo() {
 $('btnOpen').innerHTML = svg('clock', 24); $('btnRand').innerHTML = svg('dice', 24); $('btnLocate').innerHTML = svg('locate', 24);
 $('btnRand').onclick = () => randomPick();
 $('btnOpen').onclick = () => { UI.open = !UI.open; render(); toast(UI.open ? `只顯示營業中的地點（共 ${visible(true).length} 間）` : '顯示全部（含休息中）'); };
-$('btnStar').onclick = () => { UI.minStar = UI.minStar ? 0 : 2; render(); toast(UI.minStar ? '只顯示你評 2 星以上的地點' : '顯示全部評分'); };
 $('btnLocate').onclick = () => { if (ME) centerOn(ME.lat, ME.lng, 16, true); else startGeo(); };
 
 /* ---------- 事件 ---------- */
-$('q').value = UI.q;
+$('q').value = UI.q; UI.minStar = 0;
 /* 搜尋建議：熱門餐點（從 Google 評論分析）、AI 關鍵字、料理類型；點一下就搜，按 Enter 會把地圖移到結果 */
 let TERMS = null;
 function buildTerms() {
@@ -545,6 +548,9 @@ $('btnFilter').onclick = () => { renderPanel(); $('filterPanel').hidden = !$('fi
 $('btnDone').onclick = () => { $('filterPanel').hidden = true; };
 $('btnClear').onclick = () => { UI.cat = '全部'; UI.scope = 'view'; clearFilters(); renderPanel(); render(); };
 $('btnMenu').onclick = () => { $('menu').hidden = false; };
+$('btnMore').onclick = () => { const h = $('searchbar').hidden; $('searchbar').hidden = !h; if (!h) { $('filterPanel').hidden = true; hideSugg(); } else $('opts').hidden = true; renderTopBtns(); };
+$('btnOpts').onclick = () => { $('opts').hidden = !$('opts').hidden; };
+document.addEventListener('pointerdown', e => { if (!$('opts').hidden && !e.target.closest('#opts, #btnOpts')) $('opts').hidden = true; }, true);
 $('btnCloseMenu').onclick = () => { $('menu').hidden = true; };
 $('seg').addEventListener('click', e => {      // 點大類（不管是不是同一個）：只重設下面這個大類的小項；距離、營業中、★ 2 星以上、此區域保留
   const b = e.target.closest('button'); if (!b) return;
@@ -575,6 +581,10 @@ $('list').addEventListener('click', e => {
 $('card').addEventListener('click', e => {
   if (e.target.closest('#cardX')) return closeCard();
   const st = e.target.closest('[data-star]'); if (st && SELECTED) return setRate(SELECTED, +st.dataset.star);
+  const ga = e.target.closest('[data-gsadd]'); if (ga) return gsAdd(+ga.dataset.gsadd, ga);
+  if (e.target.closest('[data-act="pk"]')) { const t = SELECTED ? PLACES.find(x => x.id === SELECTED) : GS_SEL != null ? gsPt(GS_SEL) : null; if (t) findParking(t); return; }
+  if (e.target.closest('[data-act="pkx"]')) { clearPk(); return refreshCard(); }
+  const pr = e.target.closest('[data-pk]'); if (pr) { const m = PK && PK.items[+pr.dataset.pk]; if (m) centerOn(m.lat, m.lng, 17, true); return; }
   if (e.target.closest('[data-act="rand"]')) randomPick();
   if (e.target.closest('[data-act="rm"]')) { const p = PLACES.find(x => x.id === SELECTED); if (p && p.gid) gsRemove(p); }
 });
@@ -770,13 +780,75 @@ let CUSTOM = store.get('custom:v1', []), REMOVED = store.get('custom:removed', [
 const gsMsg = (t, err) => { $('gsMsg').textContent = t; $('gsMsg').style.color = err ? '#B91C1C' : ''; };
 const gsKind = t => /咖啡|cafe/i.test(t) ? '咖啡' : /酒吧|酒館|bar$/i.test(t) ? '酒吧' : /書店/.test(t) ? '書店' : /甜點|麵包|烘焙|冰|飲料|茶/.test(t) ? '甜點' : /旅館|飯店|民宿|住宿/.test(t) ? '住宿'
   : /公園|博物館|景點|寺|廟|夜市|步道|展覽|觀景|美術館|動物園/.test(t) ? '景點' : /餐廳|麵|飯|小吃|料理|食|火鍋|燒肉|壽司|早午餐/.test(t) ? '餐廳' : '';
-function gsOpen(q) { $('gsQ').value = q || ''; $('gs').hidden = false; $('menu').hidden = true; GS_RES = []; $('gsRes').innerHTML = ''; gsMsg(GS.key() ? '' : '還沒設定 Google 金鑰：到「⋯」→「Google 搜尋與加入：金鑰設定」貼上。', !GS.key()); if (q && GS.key()) gsSearch(); else $('gsQ').focus(); }
+function gsOpen(q) { $('gsQ').value = q || ''; $('gs').hidden = false; $('menu').hidden = true; GS_RES = []; gsLayer.clearLayers(); $('gsbar').hidden = true; $('gsRes').innerHTML = ''; gsMsg(GS.key() ? '' : '還沒設定 Google 金鑰：到「設定」→「Google 搜尋與加入：金鑰設定」貼上。', !GS.key()); if (q && GS.key()) gsSearch(); else $('gsQ').focus(); }
 const gsSame = (g, p) => { const la = g.location.latitude, ln = g.location.longitude; if (dist({ lat: la, lng: ln }, p) > 200) return false;
   const a = ((g.displayName || {}).text || '').replace(/[\s\-－—·・,，（）()]/g, '').toLowerCase(), b = String(p.name || '').replace(/[\s\-－—·・,，（）()]/g, '').toLowerCase();
   return !!a && !!b && (a.includes(b) || b.includes(a) || [...new Set(a)].filter(ch => b.includes(ch)).length >= 0.8 * new Set(a).size); };
+async function gsHttpError(res) {
+  let why = ''; try { const j = await res.json(); why = ((j.error || {}).details || []).map(d => d.reason).filter(Boolean)[0] || (j.error || {}).status || ''; } catch (e) { /* 沒有內容 */ }
+  const hint = { API_KEY_HTTP_REFERRER_BLOCKED: '金鑰的「網站限制」不符：要填 https://nick08101112-collab.github.io/*', API_KEY_INVALID: '金鑰不對（少貼或多貼了字）', SERVICE_DISABLED: '這個專案沒有啟用 Places API (New)', API_KEY_SERVICE_BLOCKED: '金鑰的「API 限制」沒有勾 Places API (New)', RESOURCE_EXHAUSTED: '額度用完了' }[why];
+  return new Error(`Google 回應 ${res.status}${why ? '（' + why + '）' : ''}${hint ? '：' + hint : ''}`);
+}
+/* Google 搜尋結果、停車場：各自一層標記（不進聚合） */
+const gsLayer = L.layerGroup().addTo(map), pkLayer = L.layerGroup().addTo(map);
+let GS_SEL = null, PK = null;
+const gsPt = i => { const g = GS_RES[i]; return g ? { id: 'gs:' + g.id, lat: g.location.latitude, lng: g.location.longitude } : null; };
+const pkIcon = (cls, t) => L.divIcon({ className: 'mk ' + cls, html: `<span>${t}</span>`, iconSize: [40, 40], iconAnchor: [20, 20] });
+function drawGs() {
+  gsLayer.clearLayers();
+  GS_RES.forEach((g, i) => {
+    const mine = PLACES.find(p => gsSame(g, p)), nm = (g.displayName || {}).text || '';
+    const m = L.marker([g.location.latitude, g.location.longitude], { icon: pkIcon('gsm' + (mine ? ' mine' : ''), mine ? '✓' : '＋'), keyboard: false, zIndexOffset: 500 });
+    m.bindTooltip(esc(shortName(nm)), { permanent: true, direction: 'bottom', offset: [0, 14], className: 'lbl' });
+    m.on('click', () => mine ? select(mine, false) : showGsCard(i)); m.addTo(gsLayer);
+  });
+}
+function gsShowBar() { $('gsbarT').textContent = `Google 搜尋：${GS_RES.length} 間`; $('gsbar').hidden = !GS_RES.length; }
+function fitGs() {
+  setSheet('peek');
+  map.fitBounds(GS_RES.map(g => [g.location.latitude, g.location.longitude]), { paddingTopLeft: [30, $('top').offsetHeight + 20], paddingBottomRight: [30, sheetH + 20], maxZoom: 17 });
+}
+function gsClear() { GS_RES = []; gsLayer.clearLayers(); $('gsbar').hidden = true; $('gsRes').innerHTML = ''; if (GS_SEL != null) closeCard(); }
+function showGsCard(i) {
+  const g = GS_RES[i]; if (!g) return;
+  const pt = gsPt(i), nm = (g.displayName || {}).text || '', typ = (g.primaryTypeDisplayName || {}).text || '', u = safeUrl(g.googleMapsUri), d = ME ? dist(ME, pt) : null;
+  if (PK && PK.pid !== pt.id) clearPk();
+  if (SELECTED) { const prev = SELECTED; SELECTED = null; const m = markers.get(prev), pp = PLACES.find(x => x.id === prev); if (m && pp) m.setIcon(markerIcon(pp)); }
+  GS_SEL = i;
+  $('card').innerHTML = `<button class="x" id="cardX" aria-label="關閉">✕</button><div class="t">📍 ${esc(nm)}</div>` +
+    `<div class="m">${typ ? `<span class="tag">${esc(typ)}</span>` : ''}${g.rating ? `<span class="gr">⭐ ${g.rating}<small>(${g.userRatingCount || ''})</small></span>` : ''}${esc(fmtDist(d))}${g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? '・已歇業／暫停' : ''}</div>` +
+    (todayHours(gsToPlace(g)) ? `<div class="m">${todayHours(gsToPlace(g))}</div>` : '') + (g.formattedAddress ? `<div class="m">${esc(g.formattedAddress)}</div>` : '') +
+    `<div class="card-actions"><button class="go" data-gsadd="${i}">＋ 加入</button><a href="https://www.google.com/maps/dir/?api=1&destination=${pt.lat},${pt.lng}" target="_blank" rel="noopener">導航</a><button data-act="pk">🅿️ 停車場</button>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}</div>` + pkHtml(pt.id);
+  $('card').hidden = false; setSheet('peek'); setTimeout(() => centerOn(pt.lat, pt.lng, Math.max(map.getZoom(), 16), true), 60);
+}
+function refreshCard() {
+  if (SELECTED) { const p = PLACES.find(x => x.id === SELECTED); if (p) showCard(Object.assign({}, p, { d: ME ? dist(ME, p) : null })); } else if (GS_SEL != null) showGsCard(GS_SEL);
+}
+/* 停車場：用 Google 附近搜尋（includedTypes parking，依距離排序），標在地圖上並列出距離 */
+function clearPk() { PK = null; pkLayer.clearLayers(); }
+function pkHtml(pid) {
+  if (!PK || PK.pid !== pid) return '';
+  return `<div class="pklist"><div class="pkh"><span>附近停車場（${PK.items.length}）</span><button data-act="pkx">收起</button></div>` + (PK.items.length ? PK.items.map((x, i) =>
+    `<div class="pkr" data-pk="${i}"><div><div class="nm">${esc(x.name)}</div><div class="ds">${esc(x.addr)}</div></div><b>${fmtDist(x.d)}</b><a href="https://www.google.com/maps/dir/?api=1&destination=${x.lat},${x.lng}" target="_blank" rel="noopener">導航</a></div>`).join('') : '<div class="ds" style="padding:8px 0">800 公尺內沒有找到停車場。</div>') + '</div>';
+}
+async function findParking(t) {
+  const key = GS.key(); if (!key) return toast('還沒設定 Google 金鑰：到「設定」→「Google 搜尋與加入：金鑰設定」貼上');
+  toast('搜尋附近停車場…');
+  try {
+    const res = await fetch('https://places.googleapis.com/v1/places:searchNearby', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.id,places.displayName,places.location,places.formattedAddress' },
+      body: JSON.stringify({ includedTypes: ['parking'], maxResultCount: 10, rankPreference: 'DISTANCE', languageCode: 'zh-TW', locationRestriction: { circle: { center: { latitude: t.lat, longitude: t.lng }, radius: 800 } } }) });
+    if (!res.ok) throw await gsHttpError(res);
+    const items = ((await res.json()).places || []).map(g => { const q = { lat: g.location.latitude, lng: g.location.longitude }; return { name: (g.displayName || {}).text || '停車場', addr: g.formattedAddress || '', lat: q.lat, lng: q.lng, d: dist(t, q) }; }).sort((a, b) => a.d - b.d);
+    clearPk(); PK = { pid: t.id, items };
+    items.forEach(x => { const m = L.marker([x.lat, x.lng], { icon: pkIcon('pkm', 'P'), keyboard: false, zIndexOffset: 800 }); m.bindTooltip(esc(shortName(x.name)) + ' ' + fmtDist(x.d), { permanent: true, direction: 'bottom', offset: [0, 14], className: 'lbl pk' }); m.on('click', () => toast(`${x.name}・${fmtDist(x.d)}`)); m.addTo(pkLayer); });
+    refreshCard(); setSheet('half');
+    map.fitBounds([[t.lat, t.lng]].concat(items.map(x => [x.lat, x.lng])), { paddingTopLeft: [30, $('top').offsetHeight + 20], paddingBottomRight: [30, sheetH + 20], maxZoom: 17 });
+    if (!items.length) toast('800 公尺內沒有找到停車場');
+  } catch (e) { toast(e.name === 'TypeError' ? '連不上 Google：' + e.message : e.message); }
+}
 async function gsSearch() {
   const q = $('gsQ').value.trim(), key = GS.key();
-  if (!key) return gsMsg('還沒設定 Google 金鑰：到「⋯」→「Google 搜尋與加入：金鑰設定」貼上。', 1);
+  if (!key) return gsMsg('還沒設定 Google 金鑰：到「設定」→「Google 搜尋與加入：金鑰設定」貼上。', 1);
   if (!q) return gsMsg('請輸入店名或關鍵字');
   const c = map.getCenter(), r = +$('gsR').value, body = { textQuery: q, languageCode: 'zh-TW', pageSize: 20 };
   if (r > 0) body.locationBias = { circle: { center: { latitude: c.lat, longitude: c.lng }, radius: r } };
@@ -789,17 +861,14 @@ async function gsSearch() {
   $('gsGo').disabled = true; gsMsg('搜尋中…'); $('gsRes').innerHTML = '';
   try {
     const res = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': GS_FIELDS }, body: JSON.stringify(body) });
-    if (!res.ok) {
-      let why = ''; try { const j = await res.json(); why = ((j.error || {}).details || []).map(d => d.reason).filter(Boolean)[0] || (j.error || {}).status || ''; } catch (e) { /* 沒有內容 */ }
-      const hint = { API_KEY_HTTP_REFERRER_BLOCKED: '金鑰的「網站限制」不符：要填 https://nick08101112-collab.github.io/*', API_KEY_INVALID: '金鑰不對（少貼或多貼了字）', SERVICE_DISABLED: '這個專案沒有啟用 Places API (New)', API_KEY_SERVICE_BLOCKED: '金鑰的「API 限制」沒有勾 Places API (New)', RESOURCE_EXHAUSTED: '額度用完了' }[why];
-      throw new Error(`Google 回應 ${res.status}${why ? '（' + why + '）' : ''}${hint ? '：' + hint : ''}`);
-    }
+    if (!res.ok) throw await gsHttpError(res);
     GS_RES = (await res.json()).places || [];
     gsMsg(GS_RES.length ? `找到 ${GS_RES.length} 間（以地圖中心 ${r ? '附近優先' : '不限範圍'}）` : '沒有找到，換個關鍵字或放寬範圍試試。');
     $('gsRes').innerHTML = GS_RES.map((g, i) => {
-      const nm = (g.displayName || {}).text || '', d = dist({ lat: c.lat, lng: c.lng }, { lat: g.location.latitude, lng: g.location.longitude }), mine = PLACES.some(p => gsSame(g, p)), u = safeUrl(g.googleMapsUri);
-      return `<div class="gsr"><div><div class="nm">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(nm)}</a>` : esc(nm)}</div><div class="ds">${esc((g.primaryTypeDisplayName || {}).text || '')}${g.rating ? '・⭐ ' + g.rating : ''}・${fmtDist(d)}${g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? '・已歇業／暫停' : ''}</div><div class="ds">${esc(g.formattedAddress || '')}</div></div>${mine ? '<span class="ok">已在我的地標</span>' : `<button data-gsadd="${i}">＋加入</button>`}</div>`;
+      const nm = (g.displayName || {}).text || '', d = dist({ lat: c.lat, lng: c.lng }, { lat: g.location.latitude, lng: g.location.longitude }), mine = PLACES.some(p => gsSame(g, p));
+      return `<div class="gsr" data-gsi="${i}"><div><div class="nm">${esc(nm)}</div><div class="ds">${esc((g.primaryTypeDisplayName || {}).text || '')}${g.rating ? '・⭐ ' + g.rating : ''}・${fmtDist(d)}${g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? '・已歇業／暫停' : ''}</div><div class="ds">${esc(g.formattedAddress || '')}</div></div>${mine ? '<span class="ok">已在我的地標</span>' : `<button data-gsadd="${i}">＋加入</button>`}</div>`;
     }).join('');
+    if (GS_RES.length) { $('gs').hidden = true; drawGs(); gsShowBar(); fitGs(); }      // 結果直接標在地圖上；清單用上方的「清單」鈕再打開
   } catch (e) { gsMsg(e.name === 'TypeError' ? '連不上 Google（沒有網路，或金鑰設定有問題）：' + e.message : e.message, 1); }
   $('gsGo').disabled = false;
 }
@@ -821,7 +890,7 @@ function gsAdd(i, btn) {
   merge([Object.assign({}, p)], true);
   CUSTOM = CUSTOM.filter(c => c.gid !== p.gid).concat([p]); REMOVED = REMOVED.filter(x => x !== p.gid); store.set('custom:v1', CUSTOM); store.set('custom:removed', REMOVED); store.set('custom:dirty', true);
   btn.outerHTML = '<span class="ok">已加入 ✓</span>';
-  render(); toast(`已加入「${p.name}」`); pushCustom();
+  render(); drawGs(); toast(`已加入「${p.name}」`); pushCustom();
 }
 function gsRemove(p) {
   if (!confirm(`把「${p.name}」從我的地標移除？`)) return;
@@ -860,9 +929,16 @@ async function pushCustom(retry = 0) {
 window.addEventListener('online', () => { if (store.get('custom:dirty', false)) pushCustom(); });
 $('btnGsOpen').onclick = () => gsOpen('');
 $('btnGsClose').onclick = () => { $('gs').hidden = true; };
+$('gs').addEventListener('pointerdown', e => { if (e.target === $('gs')) $('gs').hidden = true; });
+$('gsbarList').onclick = () => { $('gs').hidden = false; };
+$('gsbarClr').onclick = gsClear;
 $('gsGo').onclick = gsSearch;
 $('gsQ').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); gsSearch(); } });
-$('gsRes').addEventListener('click', e => { const b = e.target.closest('[data-gsadd]'); if (b) gsAdd(+b.dataset.gsadd, b); });
+$('gsRes').addEventListener('click', e => {
+  const b = e.target.closest('[data-gsadd]'); if (b) return gsAdd(+b.dataset.gsadd, b);
+  const r = e.target.closest('[data-gsi]'); if (!r) return; const g = GS_RES[+r.dataset.gsi], mine = g && PLACES.find(p => gsSame(g, p));
+  $('gs').hidden = true; if (mine) select(mine); else showGsCard(+r.dataset.gsi);
+});
 ['gsT', 'gsS', 'gsP', 'gsR'].forEach(id => { const v = store.get('gs:' + id, null); if (v != null) $(id).value = v; }); $('gsO').checked = store.get('gs:gsO', false);
 $('gsKey').value = GS.key(); $('gsTok').value = GS.tok();
 $('btnGsSave').onclick = () => { store.set('gs:key', $('gsKey').value.trim()); store.set('gs:token', $('gsTok').value.trim()); toast('已儲存'); if (store.get('custom:dirty', false)) pushCustom(); };

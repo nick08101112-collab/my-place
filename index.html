@@ -14,22 +14,29 @@
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.Default.css">
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=26">
 <title>我的地標</title>
 </head>
 <body>
 <div id="map"></div>
 
 <div id="top">
-  <div id="searchbar">
+  <div id="topbar">
+    <button id="btnMore" class="rb" aria-label="搜尋與設定">⋯</button>
+    <button id="btnOpts" class="rb pill" aria-label="模式與分類"></button>
+  </div>
+  <div id="searchbar" hidden>
     <input id="q" type="search" placeholder="搜尋我存的地點：鰻魚飯、義大利餐廳、咖啡…" autocomplete="off" enterkeyhint="search">
     <button id="btnFilter" aria-label="篩選">篩選<span id="fcount"></span></button>
-    <button id="btnMenu" aria-label="設定">⋯</button>
+    <button id="btnMenu" aria-label="設定">設定</button>
   </div>
   <div id="sugg" hidden></div>
-  <div id="seg"></div>
-  <div id="dchips"></div>
-  <div id="chips"></div>
+  <div id="opts" hidden>
+    <div id="seg"></div>
+    <div id="dchips"></div>
+    <div id="chips"></div>
+  </div>
+  <div id="gsbar" hidden><span id="gsbarT"></span><button id="gsbarList">清單</button><button id="gsbarClr">清除</button></div>
 </div>
 
 <div id="filterPanel" hidden>
@@ -49,20 +56,23 @@
 
 <div id="gs" hidden>
   <div class="menu-card">
-    <h3>在 Google 地圖找新地點</h3>
-    <div class="gs-row"><input id="gsQ" type="search" placeholder="店名或關鍵字，例如：鰻魚飯、某某咖啡" autocomplete="off" enterkeyhint="search"><button id="gsGo" class="pri">搜尋</button></div>
-    <select id="gsR"><option value="1000">以地圖中心為準：1 公里內優先</option><option value="3000" selected>地圖中心 3 公里內優先</option><option value="10000">地圖中心 10 公里內優先</option><option value="0">不限範圍</option></select>
-    <div class="gs-row"><select id="gsT"><option value="">類型：不限</option><option value="restaurant">餐廳</option><option value="cafe">咖啡</option><option value="bar">酒吧</option><option value="bakery">甜點／麵包</option><option value="book_store">書店</option><option value="tourist_attraction">景點</option><option value="lodging">住宿</option></select>
-      <select id="gsS"><option value="0">評分：不限</option><option value="3.5">3.5 以上</option><option value="4">4.0 以上</option><option value="4.5">4.5 以上</option></select></div>
-    <div class="gs-row"><select id="gsP"><option value="">價位：不限</option><option value="PRICE_LEVEL_INEXPENSIVE">$</option><option value="PRICE_LEVEL_INEXPENSIVE,PRICE_LEVEL_MODERATE">$～$$</option><option value="PRICE_LEVEL_MODERATE,PRICE_LEVEL_EXPENSIVE">$$～$$$</option><option value="PRICE_LEVEL_EXPENSIVE,PRICE_LEVEL_VERY_EXPENSIVE">$$$ 以上</option></select>
-      <label class="gs-chk"><input type="checkbox" id="gsO"> 只看營業中</label></div>
+    <div class="gs-head"><h3>在 Google 地圖找新地點</h3><button id="btnGsClose" class="x" aria-label="關閉">✕</button></div>
+    <div class="gs-row"><input id="gsQ" type="search" placeholder="店名或關鍵字，例如：鰻魚飯" autocomplete="off" enterkeyhint="search"><button id="gsGo" class="pri">搜尋</button></div>
+    <details class="adv" id="gsFil"><summary>篩選：範圍、類型、評分、價位</summary>
+      <div class="advbox">
+        <select id="gsR"><option value="1000">以地圖中心為準：1 公里內優先</option><option value="3000" selected>地圖中心 3 公里內優先</option><option value="10000">地圖中心 10 公里內優先</option><option value="0">不限範圍</option></select>
+        <div class="gs-row"><select id="gsT"><option value="">類型：不限</option><option value="restaurant">餐廳</option><option value="cafe">咖啡</option><option value="bar">酒吧</option><option value="bakery">甜點／麵包</option><option value="book_store">書店</option><option value="tourist_attraction">景點</option><option value="lodging">住宿</option></select>
+          <select id="gsS"><option value="0">評分：不限</option><option value="3.5">3.5 以上</option><option value="4">4.0 以上</option><option value="4.5">4.5 以上</option></select></div>
+        <div class="gs-row"><select id="gsP"><option value="">價位：不限</option><option value="PRICE_LEVEL_INEXPENSIVE">$</option><option value="PRICE_LEVEL_INEXPENSIVE,PRICE_LEVEL_MODERATE">$～$$</option><option value="PRICE_LEVEL_MODERATE,PRICE_LEVEL_EXPENSIVE">$$～$$$</option><option value="PRICE_LEVEL_EXPENSIVE,PRICE_LEVEL_VERY_EXPENSIVE">$$$ 以上</option></select>
+          <label class="gs-chk"><input type="checkbox" id="gsO"> 只看營業中</label></div>
+      </div>
+    </details>
     <div id="gsMsg" class="hint"></div>
     <div id="gsRes"></div>
-    <button id="btnGsClose" class="pri">完成</button>
   </div>
 </div>
 <div id="toast" hidden></div>
-<div id="fab"><button id="btnOpen" aria-label="只看營業中" title="只看現在營業中的" hidden></button><button id="btnStar" aria-label="只看 2 星以上" title="只看我評 2 星以上的">★</button><button id="btnRand" aria-label="隨機抽一間" title="在目前的篩選裡隨機抽一間"></button><button id="btnLocate" aria-label="我的位置"></button></div>
+<div id="fab"><button id="btnOpen" aria-label="只看營業中" title="只看現在營業中的" hidden></button><button id="btnRand" aria-label="隨機抽一間" title="在目前的篩選裡隨機抽一間"></button><button id="btnLocate" aria-label="我的位置"></button></div>
 
 <div id="menu" hidden>
   <div class="menu-card">
@@ -113,6 +123,6 @@
 <script src="vendor/leaflet.markercluster.js"></script>
 <script src="vendor/fuse.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
-<script src="app.js?v=25"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>
