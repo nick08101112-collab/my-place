@@ -94,6 +94,7 @@ const FOOD_GROUPS = [
   ['亞洲', p => hasC(p, '韓式', '泰式', '越南', '東南亞', '印度')], ['火鍋燒肉', p => hasC(p, '火鍋', '燒肉烤肉')], ['酒吧', p => kindOf(p) === '酒吧'],
   ['早午餐', p => hasC(p, '早午餐')], ['素食', p => hasC(p, '素食')], ['海鮮', p => hasC(p, '海鮮')]
 ];
+(() => { const order = ['日式', '台／中式', '義式', '西餐', '亞洲', '火鍋燒肉', '豆花', '咖啡', '甜點', '早午餐', '素食', '海鮮', '酒吧'], r = l => { const i = order.indexOf(l); return i < 0 ? 11.5 : i; }; FOOD_GROUPS.sort((a, b) => r(a[0]) - r(b[0])); })();      // 豆花、咖啡、甜點接在燒肉後面，酒吧放最後
 const OTHER_GROUPS = [['住宿', p => kindOf(p) === '住宿'], ['購物', p => kindOf(p) === '購物']];
 let GROUP_CACHE = {};
 function groupsFor(cat) {          // 回傳 [[標籤, 判斷函式, 數量]…]，數量由多到少，每個至少 3 家，最多 9 個
@@ -316,8 +317,25 @@ function randomPick() {
   const w = p => { const r = rating(p.id); return r == null ? 1 : r; };
   let x = Math.random() * cand.reduce((a, p) => a + w(p), 0), p = cand[cand.length - 1];
   for (const c of cand) { x -= w(c); if (x <= 0) { p = c; break; } }
-  LAST_PICK = p.id; select(p); toast(`從 ${pool.length} 間裡抽到：${p.name}`);
+  LAST_PICK = p.id; showPick(p, pool.length);
 }
+/* 抽到的店：用小卡片顯示，地圖不動（跳過去會把目前的搜尋範圍弄亂）；要看再按「在地圖看」 */
+let PICK = null;
+function showPick(p, n) {
+  PICK = p; closeSearch(); $('opts').hidden = true;
+  const o = todayHours(p), r = rating(p.id), tags = [...new Set(p.cats || [])].slice(0, 3);
+  $('pick').innerHTML = `<div class="pk-h"><span class="pk-n">從 ${n} 間裡抽到</span><button data-pa="x" aria-label="關閉">✕</button></div>` +
+    `<div class="pk-t">${emojiOf(p)} ${esc(p.name)}</div>` +
+    `<div class="pk-m">${tags.map(c => `<span class="tag">${esc(c)}</span>`).join('')}${p.grating ? `<span class="gr">⭐ ${p.grating}<small>(${p.gn || ''})</small></span>` : ''}${p.price ? `<span class="pr">${esc(p.price)}</span>` : ''}${r != null ? `<span class="rt">${starStr(r)}</span>` : ''}${esc(fmtDist(p.d))}</div>` +
+    (o ? `<div class="pk-m">${o}</div>` : '') + (p.dishes && p.dishes.length ? `<div class="pk-m dishes">${esc(p.dishes.slice(0, 3).join('、'))}</div>` : '') +
+    `<div class="pk-b"><button data-pa="again">🎲 再抽</button><button data-pa="see">在地圖看</button><a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">導航</a></div>`;
+  $('pick').hidden = false;
+}
+$('pick').addEventListener('click', e => {
+  const b = e.target.closest('[data-pa]'); if (!b) return;
+  if (b.dataset.pa === 'x') { $('pick').hidden = true; PICK = null; } else if (b.dataset.pa === 'again') randomPick();
+  else if (b.dataset.pa === 'see' && PICK) { const p = PICK; $('pick').hidden = true; select(p); }
+});
 
 /* ---------- 共用評分：存在你自己的 GitHub「私人」倉庫的 ratings.json，你和太太的手機都讀寫同一份 ---------- */
 const GH = { repo: () => store.get('rate:repo', 'nick08101112-collab/my-place-ratings'), token: () => store.get('rate:token', '') };
@@ -377,11 +395,12 @@ function showCard(p) {
     (p.dishes && p.dishes.length ? `<div class="dishes">熱門：${esc(p.dishes.join('、'))}</div>` : '') +
     (todayHours(p) ? `<div class="m">${todayHours(p)}</div>` : '') +
     (p.address ? `<div class="m">${esc(p.address)}</div>` : '') + (p.note ? `<div class="m">備註：${esc(p.note)}</div>` : '') +
-    `<div class="stars"><button data-star="0" class="no${rating(p.id) === 0 ? ' on' : ''}" aria-label="不推薦" title="不推薦（抽籤不會抽到）">🚫</button>${[1, 2, 3].map(k => `<button data-star="${k}" class="${(rating(p.id) || 0) >= k ? 'on' : ''}" aria-label="${k} 星">★</button>`).join('')}<button class="again" data-act="rand">再抽一間</button></div>` +
+    `<div class="stars"><button data-star="0" class="no${rating(p.id) === 0 ? ' on' : ''}" aria-label="不推薦" title="不推薦（抽籤不會抽到）">🚫</button>${[1, 2, 3].map(k => `<button data-star="${k}" class="${(rating(p.id) || 0) >= k ? 'on' : ''}" aria-label="${k} 星">★</button>`).join('')}</div>` +
     `<div class="card-actions"><a class="go" href="${g}" target="_blank" rel="noopener">導航</a><button data-act="pk">🅿️ 停車場</button>${safeUrl(p.url) ? `<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Google 地圖頁</a>` : ''}${p.gid ? '<button class="rm" data-act="rm">移除</button>' : ''}</div>` + pkHtml(p.id);
   $('card').hidden = false;
 }
 function select(p, fly = true) {
+  $('pick').hidden = true;
   if (PK && PK.pid !== p.id) clearPk(); GS_SEL = null;
   const prev = SELECTED; SELECTED = p.id;
   [prev, p.id].forEach(id => { const m = markers.get(id), pp = PLACES.find(x => x.id === id); if (m && pp) { m.setIcon(markerIcon(pp)); m.setZIndexOffset(id === p.id ? 1000 : 0); } });
@@ -572,7 +591,7 @@ function showSugg() {
   if (!TERMS) buildTerms();
   const q = $('q').value.trim().toLowerCase(), box = $('sugg');
   let rows;
-  if (!q) rows = TERMS.filter(x => x.dish && x.n >= 2).slice(0, 14);
+  if (!q) rows = TERMS.filter(x => x.dish && x.n >= 2).slice(0, 30);
   else rows = TERMS.filter(x => x.t.toLowerCase().includes(q) && x.t.toLowerCase() !== q).sort((a, b) => (b.t.toLowerCase().startsWith(q) - a.t.toLowerCase().startsWith(q)) || b.n - a.n).slice(0, 8);
   if (!rows.length) return hideSugg();
   box.innerHTML = (q ? '' : '<div class="sg-h">熱門餐點（點一下就搜）</div>') +
@@ -868,17 +887,17 @@ function drawGs() {
   GS_RES.forEach((g, i) => {
     const mine = PLACES.find(p => gsSame(g, p)), nm = (g.displayName || {}).text || '';
     const k = gsKindOf(g), col = COLOR[k];      // 同樣的低彩度類別圖示；新地點＝虛線圈＋右上小「＋」，已在我的地標＝實線圈＋小「✓」
-    const m = L.marker([g.location.latitude, g.location.longitude], { icon: L.divIcon({ className: 'mk gsm' + (mine ? ' mine' : ''), html: `<span style="border-color:${col}">${svg(k, 18, col)}</span>${mine ? `<i style="background:${col}">✓</i>` : ''}`, iconSize: [40, 40], iconAnchor: [20, 20] }), keyboard: false, zIndexOffset: 500 });
-    m.bindTooltip(esc(shortName(nm)), { permanent: true, direction: 'bottom', offset: [0, 14], className: 'lbl' });
+    const m = L.marker([g.location.latitude, g.location.longitude], { icon: L.divIcon({ className: 'mk gsm' + (mine ? ' mine' : ''), html: mine ? `<span style="border-color:${col}">${svg(k, 18, col)}</span><i style="background:${col}">✓</i>` : `<span style="background:${col};box-shadow:0 0 0 3px #fff,0 0 0 5px ${col}">${svg(k, 18, '#fff')}</span>`, iconSize: [40, 40], iconAnchor: [20, 20] }), keyboard: false, zIndexOffset: 500 });
+    m.bindTooltip(esc(shortName(nm)), { permanent: true, direction: 'bottom', offset: [0, 16], className: mine ? 'lbl' : 'lbl gslbl' });
     m.on('click', () => mine ? select(mine, false) : showGsCard(i)); m.addTo(gsLayer);
   });
 }
-function gsShowBar() { $('gsbarT').textContent = `Google 搜尋：${GS_RES.length} 間`; $('gsbar').hidden = !GS_RES.length; }
+function gsShowBar() { $('map').classList.add('gson'); $('gsbarT').textContent = `Google 搜尋：${GS_RES.length} 間`; $('gsbar').hidden = !GS_RES.length; }
 function fitGs() {
   setSheet('peek');
   map.fitBounds(GS_RES.map(g => [g.location.latitude, g.location.longitude]), { paddingTopLeft: [30, $('top').offsetHeight + 20], paddingBottomRight: [30, sheetH + 20], maxZoom: 17 });
 }
-function gsClear() { GS_RES = []; gsLayer.clearLayers(); $('gsbar').hidden = true; $('gsRes').innerHTML = ''; if (GS_SEL != null) closeCard(); }
+function gsClear() { $('map').classList.remove('gson'); GS_RES = []; gsLayer.clearLayers(); $('gsbar').hidden = true; $('gsRes').innerHTML = ''; if (GS_SEL != null) closeCard(); }
 function showGsCard(i) {
   const g = GS_RES[i]; if (!g) return;
   const pt = gsPt(i), nm = (g.displayName || {}).text || '', typ = (g.primaryTypeDisplayName || {}).text || '', u = safeUrl(g.googleMapsUri), d = ME ? dist(ME, pt) : null;
