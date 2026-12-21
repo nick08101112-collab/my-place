@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.Default.css">
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
 <title>我的地標</title>
 </head>
 <body>
@@ -23,12 +23,11 @@
 <div id="top">
   <div id="topbar">
     <button id="btnMore" class="rb" aria-label="設定">⋯</button>
-    <div class="rgt"><button id="btnOpts" class="rb pill" aria-label="模式與分類"></button><button id="btnSearch" class="rb" aria-label="搜尋" title="搜尋"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button></div>
+    <div class="rgt"><button id="btnGsTop" class="rb" aria-label="Google 地圖搜尋" title="Google 地圖搜尋"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg></button><button id="btnOpts" class="rb pill" aria-label="模式與分類"></button><button id="btnSearch" class="rb" aria-label="搜尋" title="搜尋"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button></div>
   </div>
   <div id="searchbar" hidden>
-    <div class="sb-row"><input id="q" type="search" placeholder="搜尋我存的地點：鰻魚飯、義大利餐廳、咖啡…" autocomplete="off" enterkeyhint="search"><button id="btnFilter" aria-label="篩選">篩選<span id="fcount"></span></button></div>
+    <div class="sb-row"><input id="q" type="search" placeholder="搜尋我存的地點：鰻魚飯、義大利餐廳、咖啡…" autocomplete="off" enterkeyhint="search"><button id="btnFilter" aria-label="篩選">篩選<span id="fcount"></span></button><button id="btnQClear" aria-label="清除篩選" title="清除篩選"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4 2v-8z"/><path d="M17 15l5 5M22 15l-5 5" stroke-width="2"/></svg></button></div>
     <div id="qhint" hidden></div>
-    <button id="btnGsTop" class="gsgo">在 Google 地圖搜尋</button>
   </div>
   <div id="sugg" hidden></div>
   <div id="opts" hidden>
@@ -123,6 +122,6 @@
 <script src="vendor/leaflet.markercluster.js"></script>
 <script src="vendor/fuse.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
-<script src="app.js?v=31"></script>
+<script src="app.js?v=32"></script>
 </body>
 </html>

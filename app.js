@@ -70,7 +70,7 @@ const ICON_PATH = {
 const svg = (k, size = 18, color = 'currentColor') => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATH[k] || ICON_PATH.其他}</svg>`;
 const EMO_CUISINE = { 日式: '🍣', 義式: '🍝', 中式: '🥟', 台式: '🍜', 韓式: '🥘', 泰式: '🌶️', 越南: '🍜', 東南亞: '🍛', 印度: '🍛', 法式: '🥐', 西式: '🍽️', 美式: '🍔', 墨西哥: '🌮', 中東: '🥙', 素食: '🥗', 海鮮: '🦐', 燒肉烤肉: '🥩', 火鍋: '🍲', 早午餐: '🍳' };
 const EMO_KIND = { 餐廳: '🍽️', 咖啡: '☕', 酒吧: '🍸', 甜點: '🍰', 景點: '🏞️', 住宿: '🛏️', 購物: '🛍️', 其他: '📌' };
-const GENERIC = new Set(['餐廳', '美食', '料理', '餐飲', '景點', '旅遊', '觀光', '商店', '店家', '其他']);
+const GENERIC = new Set(['酸辣湯', '炸醬麵', '炸醬面', '牛肉', '水餃', '湯包', 'leaner', '餐廳', '美食', '料理', '餐飲', '景點', '旅遊', '觀光', '商店', '店家', '其他']);
 function guessCats(p) {
   const t = [p.name, p.note, p.address, (p.tags || []).join(' ')].join(' ');
   const cuisine = KW.filter(([, rx]) => rx.test(t)).map(x => x[0]);
@@ -508,7 +508,8 @@ function renderOpenBtn(base) {
   b.hidden = !hasHours(); b.classList.toggle('on', !!UI.open);
 }
 function renderTopBtns() {
-  $('btnOpts').innerHTML = `${svg(UI.mode, 17)} ${MODES[UI.mode].name}・${UI.cat}`;
+  const tm = UI.scope === 'view' ? '此區域' : UI.scope === 'all' ? '全部' : UI.tm + '分' + (UI.tplus ? '+' : ''), nf = UI.subs.length;      // 交通方式只用圖示、文字改成時間；選了細項（日式、豆花…）在右上角顯示個數
+  $('btnOpts').innerHTML = `${svg(UI.mode, 17)} ${tm}・${UI.cat}${nf ? `<span class="pbadge">${nf}</span>` : ''}`;
   $('btnSearch').classList.toggle('act', !$('searchbar').hidden || activeFilters() > 0);
 }
 function renderQHint(base) {
@@ -561,7 +562,7 @@ $('q').value = UI.q; delete UI.minStar;
 /* 搜尋建議：熱門餐點（從 Google 評論分析）、AI 關鍵字、料理類型；點一下就搜，按 Enter 會把地圖移到結果 */
 let TERMS = null;
 function buildTerms() {
-  const m = new Map(), add = (t, w) => { t = String(t).trim(); if (t.length >= 2 && t.length <= 8 && /[一-鿿]/.test(t) && !GENERIC.has(t) && !STOP.includes(t)) m.set(t, (m.get(t) || 0) + w); };
+  const m = new Map(), add = (t, w) => { t = String(t).trim(); if (t.length >= 2 && t.length <= 8 && /[一-鿿]/.test(t) && !GENERIC.has(t.toLowerCase()) && !STOP.includes(t)) m.set(t, (m.get(t) || 0) + w); };
   PLACES.forEach(p => { (p.dishes || []).forEach(t => add(t, 1)); (p.tags || []).forEach(t => add(t, 1)); (p.cats || []).forEach(c => { if (!KINDS.includes(c)) add(c, 1); }); });
   TERMS = [...m].map(([t, n]) => ({ t, n, dish: PLACES.some(p => (p.dishes || []).includes(t)) })).sort((a, b) => b.n - a.n);
 }
@@ -609,7 +610,8 @@ const caretEnd = el => { const n = el.value.length; try { el.setSelectionRange(n
 function openSearch() { $('searchbar').hidden = false; $('opts').hidden = true; renderTopBtns(); $('q').focus(); }
 function closeSearch() { $('searchbar').hidden = true; $('filterPanel').hidden = true; $('q').blur(); hideSugg(); renderTopBtns(); }
 $('btnSearch').onclick = () => { if ($('searchbar').hidden) openSearch(); else closeSearch(); };
-$('btnGsTop').onclick = () => { const q = $('q').value.trim(); closeSearch(); gsOpen(q); };
+$('btnGsTop').onclick = () => { const q = $('searchbar').hidden ? '' : $('q').value.trim(); closeSearch(); gsOpen(q); };
+$('btnQClear').onclick = () => { UI.cat = '全部'; UI.scope = 'view'; UI.openAt = null; clearFilters(); renderPanel(); render(); toast('已清除搜尋與篩選'); };
 $('btnMore').onclick = () => { $('menu').hidden = false; };
 $('btnOpts').onclick = () => { $('opts').hidden = !$('opts').hidden; if (!$('opts').hidden) closeSearch(); };
 document.addEventListener('pointerdown', e => { if (!$('opts').hidden && !e.target.closest('#opts, #btnOpts')) $('opts').hidden = true; }, true);
